@@ -1,0 +1,7 @@
+-keepattributes *Annotation*
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-keep class com.jefz.browser.BrowserViewModel$Bridge { *; }
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

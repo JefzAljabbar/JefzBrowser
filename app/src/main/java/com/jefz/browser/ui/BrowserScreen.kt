@@ -1,0 +1,621 @@
+package com.jefz.browser.ui
+
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.jefz.browser.AppTheme
+import com.jefz.browser.BrowserViewModel
+import com.jefz.browser.DownloadCenter
+import com.jefz.browser.Screen
+import com.jefz.browser.TabState
+import com.jefz.browser.displayUrl
+import kotlin.math.roundToInt
+
+private const val WA_URL = "https://web.whatsapp.com/"
+private const val IG_URL = "https://www.instagram.com/"
+private const val FB_URL = "https://m.facebook.com/"
+
+@Composable
+fun BrowserRoot(vm: BrowserViewModel) {
+    JefzTheme(vm.settings.appTheme) {
+        val c = LocalJefz.current
+        val activity = LocalContext.current as ComponentActivity
+        SideEffect {
+            val ctrl = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            ctrl.isAppearanceLightStatusBars = !c.isDark
+            ctrl.isAppearanceLightNavigationBars = !c.isDark
+        }
+        BackHandler(enabled = vm.canHandleBack) { vm.onBack() }
+
+        Box(Modifier.fillMaxSize().background(c.bg)) {
+            when (vm.screen) {
+                Screen.BROWSER -> {
+                    BrowserMain(vm)
+                    FloatingMenu(vm)
+                }
+                Screen.TABS -> TabsScreen(vm)
+                Screen.DOWNLOADS -> DownloadsScreen(vm)
+                Screen.HISTORY -> HistoryScreen(vm)
+                Screen.BOOKMARKS -> BookmarksScreen(vm)
+                Screen.PASSWORDS -> PasswordsScreen(vm)
+                Screen.SETTINGS -> SettingsScreen(vm)
+            }
+            AppDialogs(vm)
+            vm.customView?.let { cv -> FullscreenCustom(cv) }
+        }
+    }
+}
+
+@Composable
+private fun FullscreenCustom(cv: android.view.View) {
+    val activity = LocalContext.current as ComponentActivity
+    DisposableEffect(cv) {
+        val ctrl = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { ctrl.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    AndroidView(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        factory = { _ ->
+            (cv.parent as? ViewGroup)?.removeView(cv)
+            cv
+        }
+    )
+}
+
+// ---------------------------------------------------------------- main browser column
+@Composable
+private fun BrowserMain(vm: BrowserViewModel) {
+    val c = LocalJefz.current
+    val tab = vm.activeTab
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        TabStrip(vm)
+        AddressBar(vm, tab)
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            if (tab != null && tab.loading) {
+                LinearProgressIndicator(
+                    progress = { tab.progress / 100f },
+                    modifier = Modifier.fillMaxSize(),
+                    color = c.accent,
+                    trackColor = Color.Transparent
+                )
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (tab == null || !tab.started) StartPage(vm) else WebArea(vm, tab)
+        }
+    }
+}
+
+@Composable
+private fun WebArea(vm: BrowserViewModel, tab: TabState) {
+    @Suppress("UNUSED_VARIABLE")
+    val key = tab.reloadKey
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx -> FrameLayout(ctx) },
+        update = { frame ->
+            val wv = vm.webViewFor(tab)
+            if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
+                frame.removeAllViews()
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            wv.onResume()
+            vm.tabs.forEach { if (it !== tab) it.webView?.onPause() }
+        },
+        onRelease = { it.removeAllViews() }
+    )
+}
+
+// ---------------------------------------------------------------- tab strip (gaya Opera)
+@Composable
+private fun TabStrip(vm: BrowserViewModel) {
+    val c = LocalJefz.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(vm.activeId, vm.tabs.size) {
+        val i = vm.tabs.indexOfFirst { it.id == vm.activeId }
+        if (i >= 0) listState.animateScrollToItem(i)
+    }
+    Row(
+        Modifier.fillMaxWidth().height(42.dp).background(c.surface).padding(top = 4.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        LazyRow(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp)
+        ) {
+            items(vm.tabs, key = { it.id }) { t -> TabChip(vm, t, t.id == vm.activeId) }
+        }
+        IconButton(onClick = { vm.newTab() }, modifier = Modifier.size(38.dp)) {
+            Icon(Icons.Default.Add, null, tint = c.text)
+        }
+        Box(
+            Modifier.padding(end = 8.dp, bottom = 5.dp).size(26.dp)
+                .border(1.5.dp, c.text, RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(7.dp))
+                .clickable { vm.screen = Screen.TABS },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("${vm.tabs.size}", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun TabChip(vm: BrowserViewModel, t: TabState, active: Boolean) {
+    val c = LocalJefz.current
+    val shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+    Row(
+        Modifier.height(38.dp).width(if (t.pinned) 46.dp else 150.dp)
+            .clip(shape)
+            .background(if (active) c.bg else c.surfaceHigh)
+            .drawBehind {
+                if (active) drawRect(c.accent, topLeft = androidx.compose.ui.geometry.Offset(0f, 0f), size = Size(size.width, 2.dp.toPx()))
+            }
+            .clickable { vm.selectTab(t.id) }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (t.pinned) Arrangement.Center else Arrangement.Start
+    ) {
+        Favicon(t, 16.dp)
+        if (!t.pinned) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                t.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+                color = if (active) c.text else c.subtext, modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Default.Close, null, tint = c.subtext,
+                modifier = Modifier.size(16.dp).clickable { vm.closeTabs(listOf(t.id)) }
+            )
+        }
+    }
+}
+
+@Composable
+fun Favicon(t: TabState, size: Dp) {
+    val c = LocalJefz.current
+    val bmp = t.favicon
+    if (bmp != null) {
+        Image(bmp.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(3.dp)))
+    } else {
+        Icon(if (t.pinned) Icons.Default.PushPin else Icons.Default.Public, null, tint = c.subtext, modifier = Modifier.size(size))
+    }
+}
+
+// ---------------------------------------------------------------- address bar
+@Composable
+private fun NavButton(icon: ImageVector, enabled: Boolean = true, tint: Color? = null, onClick: () -> Unit) {
+    val c = LocalJefz.current
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(34.dp)) {
+        Icon(icon, null, tint = tint ?: if (enabled) c.text else c.subtext.copy(alpha = 0.4f), modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun AddressBar(vm: BrowserViewModel, tab: TabState?) {
+    val c = LocalJefz.current
+    Row(
+        Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NavButton(Icons.AutoMirrored.Filled.ArrowBack, tab?.canBack == true) { tab?.webView?.goBack() }
+        NavButton(Icons.AutoMirrored.Filled.ArrowForward, tab?.canForward == true) { tab?.webView?.goForward() }
+        NavButton(if (tab?.loading == true) Icons.Default.Close else Icons.Default.Refresh, tab?.started == true) {
+            tab?.let { vm.reloadOrStop(it) }
+        }
+        Box(
+            Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp)).background(c.surface).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            UrlField(vm, tab)
+        }
+        val marked = tab != null && vm.data.isBookmarked(tab.url)
+        NavButton(
+            if (marked) Icons.Default.Star else Icons.Default.StarBorder,
+            tab != null && tab.url.startsWith("http"),
+            tint = if (marked) c.accent else null
+        ) { tab?.let { vm.data.toggleBookmark(it.url, it.title) } }
+    }
+}
+
+@Composable
+private fun UrlField(vm: BrowserViewModel, tab: TabState?) {
+    val c = LocalJefz.current
+    val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    var tfv by remember { mutableStateOf(TextFieldValue("")) }
+    LaunchedEffect(tab?.id, tab?.url, focused) {
+        if (!focused) tfv = TextFieldValue(displayUrl(tab?.url.orEmpty()))
+    }
+    BasicTextField(
+        value = tfv,
+        onValueChange = { tfv = it },
+        singleLine = true,
+        textStyle = TextStyle(color = c.text, fontSize = 14.sp),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = KeyboardType.Uri),
+        keyboardActions = KeyboardActions(onGo = {
+            val t = tab ?: vm.newTab()
+            vm.navigate(t, tfv.text)
+            focusManager.clearFocus()
+        }),
+        modifier = Modifier.fillMaxWidth().onFocusChanged {
+            if (it.isFocused && !focused) {
+                val u = tab?.url.orEmpty()
+                tfv = TextFieldValue(u, TextRange(0, u.length))
+            }
+            focused = it.isFocused
+        },
+        decorationBox = { inner ->
+            if (tfv.text.isEmpty()) Text("Cari atau ketik alamat", color = c.subtext, fontSize = 14.sp)
+            inner()
+        }
+    )
+}
+
+// ---------------------------------------------------------------- start page
+@Composable
+private fun StartPage(vm: BrowserViewModel) {
+    val c = LocalJefz.current
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(36.dp))
+        Text("Jefz", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = c.accent)
+        Text("Browser cepat • tanpa iklan", color = c.subtext, fontSize = 14.sp)
+        Spacer(Modifier.height(28.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Tile("WhatsApp", Icons.Default.Phone) { vm.openSite(WA_URL, desktop = true) }
+            Tile("Instagram", Icons.Default.PhotoCamera) { vm.openSite(IG_URL) }
+            Tile("Facebook", Icons.Default.Public) { vm.openSite(FB_URL) }
+        }
+        if (vm.data.bookmarks.isNotEmpty()) {
+            Spacer(Modifier.height(30.dp))
+            Text("Bookmark", color = c.subtext, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start))
+            Spacer(Modifier.height(10.dp))
+            vm.data.bookmarks.take(12).chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { b ->
+                        Box(Modifier.weight(1f)) {
+                            Tile(b.title.ifBlank { displayUrl(b.url) }, Icons.Default.Bookmark) { vm.openInActive(b.url) }
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(label: String, icon: ImageVector, onClick: () -> Unit) {
+    val c = LocalJefz.current
+    Column(
+        Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(c.surfaceHigh), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = c.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+// ---------------------------------------------------------------- floating menu
+private class MenuPos(val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = if (anchorBounds.center.x > windowSize.width / 2) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        val below = anchorBounds.center.y < windowSize.height / 2
+        val y = if (below) anchorBounds.bottom + gap else anchorBounds.top - popupContentSize.height - gap
+        return IntOffset(
+            x.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width)),
+            y.coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height))
+        )
+    }
+}
+
+@Composable
+private fun FloatingMenu(vm: BrowserViewModel) {
+    val c = LocalJefz.current
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wPx = with(density) { maxWidth.toPx() }
+        val hPx = with(density) { maxHeight.toPx() }
+        val fab = with(density) { 52.dp.toPx() }
+        var x by remember { mutableFloatStateOf(wPx - fab - with(density) { 14.dp.toPx() }) }
+        var y by remember { mutableFloatStateOf(hPx * 0.70f) }
+        val maxX = maxOf(0f, wPx - fab)
+        val maxY = maxOf(0f, hPx - fab)
+        Box(
+            Modifier
+                .offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
+                .size(52.dp)
+                .shadow(8.dp, CircleShape)
+                .clip(CircleShape)
+                .drawBehind { drawCircle(c.accent) }
+                .pointerInput(maxX, maxY) {
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        x = (x + drag.x).coerceIn(0f, maxX)
+                        y = (y + drag.y).coerceIn(0f, maxY)
+                    }
+                }
+                .clickable { vm.menuOpen = !vm.menuOpen },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(if (vm.menuOpen) Icons.Default.Close else Icons.Default.Menu, null, tint = c.onAccent)
+            if (vm.menuOpen) {
+                Popup(
+                    popupPositionProvider = MenuPos(with(density) { 8.dp.roundToPx() }),
+                    onDismissRequest = { vm.menuOpen = false },
+                    properties = PopupProperties(focusable = true)
+                ) { MenuPanel(vm) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(icon: ImageVector, label: String, trailing: ImageVector? = null, onClick: () -> Unit) {
+    val c = LocalJefz.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = c.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (trailing != null) Icon(trailing, null, tint = c.subtext, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun MenuPanel(vm: BrowserViewModel) {
+    val c = LocalJefz.current
+    var themeOpen by remember { mutableStateOf(false) }
+    var sitesOpen by remember { mutableStateOf(false) }
+    val tab = vm.activeTab
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = c.surfaceHigh,
+        shadowElevation = 12.dp,
+        modifier = Modifier.width(240.dp).heightIn(max = 540.dp)
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+            MenuItem(Icons.Default.Add, "Tab baru") { vm.newTab() }
+            MenuItem(Icons.Default.Download, "Download") { vm.go(Screen.DOWNLOADS) }
+            MenuItem(Icons.Default.Settings, "Setting") { vm.go(Screen.SETTINGS) }
+            MenuItem(Icons.Default.Palette, "Theme", if (themeOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore) { themeOpen = !themeOpen }
+            AnimatedVisibility(themeOpen) {
+                Column {
+                    AppTheme.values().forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.settings.theme.set(t.name) }.padding(start = 40.dp, end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = vm.settings.appTheme == t,
+                                onClick = { vm.settings.theme.set(t.name) },
+                                colors = RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.subtext)
+                            )
+                            Text(t.label, color = c.text, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+            MenuItem(Icons.Default.History, "History") { vm.go(Screen.HISTORY) }
+            MenuItem(Icons.Default.Bookmark, "Bookmark") { vm.go(Screen.BOOKMARKS) }
+            MenuItem(Icons.Default.PushPin, if (tab?.pinned == true) "Lepas pin tab" else "Pin tab") { tab?.let { vm.togglePin(it) } }
+            MenuItem(Icons.Default.Key, "Password tersimpan") { vm.go(Screen.PASSWORDS) }
+            MenuItem(Icons.Default.Public, "Situs", if (sitesOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore) { sitesOpen = !sitesOpen }
+            AnimatedVisibility(sitesOpen) {
+                Column(Modifier.padding(start = 24.dp)) {
+                    MenuItem(Icons.Default.Phone, "WhatsApp Web") { vm.menuOpen = false; vm.openSite(WA_URL, desktop = true) }
+                    MenuItem(Icons.Default.PhotoCamera, "Instagram") { vm.menuOpen = false; vm.openSite(IG_URL) }
+                    MenuItem(Icons.Default.Public, "Facebook") { vm.menuOpen = false; vm.openSite(FB_URL) }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { tab?.let { vm.setDesktop(it, !it.desktop) } }.padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.DesktopWindows, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(14.dp))
+                Text("Mode desktop", color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = tab?.desktop == true,
+                    onCheckedChange = { on -> tab?.let { vm.setDesktop(it, on) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent)
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- dialogs
+@Composable
+private fun AppDialogs(vm: BrowserViewModel) {
+    val c = LocalJefz.current
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+
+    vm.jsDialog?.let { d ->
+        AlertDialog(
+            onDismissRequest = { d.result.cancel(); vm.jsDialog = null },
+            containerColor = c.surfaceHigh,
+            textContentColor = c.text,
+            text = { Text(d.message) },
+            confirmButton = { TextButton(onClick = { d.result.confirm(); vm.jsDialog = null }) { Text("OK", color = c.accent) } },
+            dismissButton = if (d.isConfirm) {
+                { TextButton(onClick = { d.result.cancel(); vm.jsDialog = null }) { Text("Batal", color = c.subtext) } }
+            } else null
+        )
+    }
+
+    vm.pendingCred?.let { p ->
+        AlertDialog(
+            onDismissRequest = { vm.pendingCred = null },
+            containerColor = c.surfaceHigh,
+            titleContentColor = c.text,
+            textContentColor = c.text,
+            title = { Text("Simpan kata sandi?") },
+            text = { Text("${p.host}\n${p.user.ifBlank { "(tanpa nama pengguna)" }}") },
+            confirmButton = {
+                TextButton(onClick = { vm.data.saveCredential(p.host, p.user, p.pass); vm.pendingCred = null }) { Text("Simpan", color = c.accent) }
+            },
+            dismissButton = { TextButton(onClick = { vm.pendingCred = null }) { Text("Nanti", color = c.subtext) } }
+        )
+    }
+
+    vm.ctxMenu?.let { info ->
+        AlertDialog(
+            onDismissRequest = { vm.ctxMenu = null },
+            containerColor = c.surfaceHigh,
+            textContentColor = c.text,
+            confirmButton = {},
+            text = {
+                Column {
+                    Text(info.url, maxLines = 2, overflow = TextOverflow.Ellipsis, color = c.subtext, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { vm.newTab(info.url, parent = vm.activeTab); vm.ctxMenu = null }) {
+                        Text(if (info.isImage) "Buka gambar di tab baru" else "Buka di tab baru", color = c.text)
+                    }
+                    if (info.isImage) {
+                        TextButton(onClick = {
+                            val ua = vm.activeTab?.webView?.settings?.userAgentString.orEmpty()
+                            DownloadCenter.enqueue(info.url, ua, null, null, -1, vm.activeTab?.url.orEmpty())
+                            vm.toast("Mengunduh…")
+                            vm.ctxMenu = null
+                        }) { Text("Unduh gambar", color = c.text) }
+                    }
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(info.url)); vm.ctxMenu = null }) {
+                        Text("Salin link", color = c.text)
+                    }
+                }
+            }
+        )
+    }
+}
