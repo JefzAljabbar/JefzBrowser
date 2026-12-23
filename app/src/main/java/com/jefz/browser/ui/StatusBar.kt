@@ -1,15 +1,11 @@
 package com.jefz.browser.ui
 
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
 import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -19,7 +15,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -38,17 +38,51 @@ fun followScroll(max: Float, get: () -> Float, set: (Float) -> Unit) = object : 
 }
 
 /**
- * Kaca gelap di bagian atas: isi yang lewat diburamkan dan dibiaskan, tepi bawahnya memudar.
+ * Kaca di bagian atas (dan navigation bar): isi yang lewat di bawahnya diburamkan.
  * [bottom] = batas bawah header yang sedang terlihat (px).
+ * Hanya untuk isi Compose; halaman web diburamkan dari dalam halaman (lihat insetJs).
  */
 fun Modifier.topGlass(dark: Boolean, nav: Float = 0f, bottom: () -> Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 33) glass(dark, false, nav, bottom) else shade(dark, false, nav, bottom)
+    if (Build.VERSION.SDK_INT >= 31) frost(dark, false, nav, bottom) else shade(dark, false, nav, bottom)
 
 /** TabBar & address bar yang lewat di bawah status bar diberi kaca yang sama dengan halaman. */
 fun Modifier.statusGlass(dark: Boolean, status: Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 33) glass(dark, true, 0f) { status } else shade(dark, true, 0f) { status }
+    if (Build.VERSION.SDK_INT >= 31) frost(dark, true, 0f) { status } else shade(dark, true, 0f) { status }
 
-/** Android < 13: tanpa shader, cukup gradasi gelap. */
+private fun Modifier.frost(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = composed {
+    val sharp = rememberGraphicsLayer()
+    val topBlur = rememberGraphicsLayer()
+    val navBlur = rememberGraphicsLayer()
+    drawWithContent {
+        val b = bottom().coerceIn(0f, size.height)
+        if (!atop) Liquid.topBar = b
+        val low = size.height - nav
+        sharp.record { this@drawWithContent.drawContent() }
+        clipRect(top = b, bottom = low) { drawLayer(sharp) }
+
+        val radius = 14.dp.toPx()
+        // warna kaca; SrcAtop: bagian kosong tetap tembus
+        val tone = (if (dark) Color.Black else Color.White).copy(alpha = 0.35f)
+        if (b > 0f) {
+            topBlur.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            topBlur.record {
+                drawLayer(sharp)
+                drawRect(tone, blendMode = BlendMode.SrcAtop)
+            }
+            clipRect(bottom = b) { drawLayer(topBlur) }
+        }
+        if (nav > 0f) {
+            navBlur.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            navBlur.record {
+                drawLayer(sharp)
+                drawRect(tone, blendMode = BlendMode.SrcAtop)
+            }
+            clipRect(top = low) { drawLayer(navBlur) }
+        }
+    }
+}
+
+/** Android < 12: tidak ada blur bawaan, cukup gradasi gelap. */
 private fun Modifier.shade(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = graphicsLayer {
     // lapisan terpisah supaya SrcAtop hanya mewarnai isi header, bukan halaman di belakangnya
     if (atop) compositingStrategy = CompositingStrategy.Offscreen
@@ -76,73 +110,3 @@ private fun Modifier.shade(dark: Boolean, atop: Boolean, nav: Float, bottom: () 
         blendMode = if (atop) BlendMode.SrcAtop else BlendMode.SrcOver
     )
 }
-
-@RequiresApi(33)
-private fun Modifier.glass(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = composed {
-    // kalau shader ditolak perangkat, pakai gradasi biasa (tidak crash)
-    val shader = remember { runCatching { RuntimeShader(GLASS) }.getOrNull() }
-    if (shader == null) Modifier.shade(dark, atop, nav, bottom) else Modifier.graphicsLayer {
-        val b = bottom()
-        if (!atop) Liquid.topBar = b
-        shader.setFloatUniform("bar", b)
-        shader.setFloatUniform("tail", if (atop) 0f else 18f)
-        shader.setFloatUniform("atop", if (atop) 1f else 0f)
-        shader.setFloatUniform("width", size.width)
-        shader.setFloatUniform("height", size.height)
-        shader.setFloatUniform("nav", nav)
-        shader.setFloatUniform("dp", density)
-        shader.setFloatUniform("tone", if (dark) 0f else 1f)
-        renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-    }
-}
-
-private const val GLASS = """
-uniform shader content;
-uniform float bar;
-uniform float width;
-uniform float height;
-uniform float nav;
-uniform float dp;
-uniform float tone;
-uniform float tail;
-uniform float atop;
-
-half4 at(float2 p) {
-  return content.eval(float2(clamp(p.x, 0.5, width - 0.5), clamp(p.y, 0.5, height - 0.5)));
-}
-
-half4 soft(float2 p) {
-  half4 sum = at(p) * 0.12;
-  for (int i = 0; i < 8; i++) {
-    float a = float(i) * 0.785398;
-    float2 o = float2(cos(a), sin(a)) * dp;
-    float2 m = float2(cos(a + 0.392699), sin(a + 0.392699)) * dp;
-    sum += at(p + o * 3.0) * 0.050 + at(p + m * 6.0) * 0.038 + at(p + o * 9.5) * 0.022;
-  }
-  return sum;
-}
-
-half4 main(float2 p) {
-  float full = bar - 8.0 * dp;
-  float end = bar + tail * dp;
-  float top = (bar > 0.0 && p.y < end) ? 1.0 - smoothstep(full, end, p.y) : 0.0;
-  float low = nav > 0.0 ? smoothstep(height - nav - 10.0 * dp, height - nav + 6.0 * dp, p.y) : 0.0;
-  float k = max(top, low);
-  if (k <= 0.0) return content.eval(p);
-
-  float e = top > 0.0 ? 1.0 - clamp(abs(p.y - full) / (34.0 * dp), 0.0, 1.0) : 0.0;
-  float2 off = float2((0.5 - p.x / width) * 20.0, -11.0) * e * e * dp;
-
-  half4 red = soft(p + off * 1.2);
-  half4 green = soft(p + off);
-  half4 blue = soft(p + off * 0.8);
-  half4 col = half4(red.r, green.g, blue.b, max(green.a, max(red.a, blue.a)));
-
-  half t = half(tone);
-  // atop: warna kaca hanya menempel pada isi, bagian kosong tetap tembus
-  half4 veil = half4(t, t, t, 1.0) * 0.42 * mix(half(1.0), col.a, half(atop));
-  col = veil + col * (1.0 - veil.a);
-
-  return mix(content.eval(p), col, half(k));
-}
-"""

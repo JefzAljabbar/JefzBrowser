@@ -233,7 +233,14 @@ private fun BrowserMain(vm: BrowserViewModel) {
         // isi mulai dari y = 0; ruang untuk header ada di dalam halaman, jadi ikut ter-scroll
         val topDp = with(density) { maxPx.toDp() }
         val navDp = with(density) { navPx.toDp() }
-        Box(Modifier.fillMaxSize().topGlass(c.isDark, navPx.toFloat()) { maxOf(maxPx - offset(), statusPx.toFloat()) }) {
+        val glassBottom = { maxOf(maxPx - offset(), statusPx.toFloat()) }
+        Box(
+            Modifier.fillMaxSize().then(
+                // halaman web diburamkan dari dalam halaman; di sini cukup batas kaca Liquid
+                if (web) Modifier.drawBehind { Liquid.topBar = glassBottom() }
+                else Modifier.topGlass(c.isDark, navPx.toFloat(), glassBottom)
+            )
+        ) {
             if (tab == null || !tab.started) {
                 Box(Modifier.nestedScroll(startScroll)) { StartPage(vm, topDp, navDp) }
             } else {
