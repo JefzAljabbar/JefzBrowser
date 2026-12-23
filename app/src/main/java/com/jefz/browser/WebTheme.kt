@@ -32,6 +32,7 @@ if(black&&!glass)css+='html,body{background:#000!important;color-scheme:dark}';
 if(glass){
  css+='html,body,body *,body *::before,body *::after{background-color:transparent!important}html,body{background:transparent!important}';
  css+='body input,body textarea,body form[role=search]>div{background-color:rgba(255,255,255,.08)!important}';
+ css+='body [data-jz-card]{background-image:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.03) 40px,rgba(255,255,255,.02) 70%,rgba(255,255,255,.09))!important;border:1px solid rgba(255,255,255,.18)!important;border-top-color:rgba(255,255,255,.45)!important;border-radius:22px!important;box-shadow:inset 0 0 22px rgba(255,255,255,.07),0 6px 16px rgba(0,0,0,.35)!important;margin:8px 6px!important;overflow:hidden!important;box-sizing:border-box!important}';
  css+='body [role=dialog],body [role=menu],body [role=listbox]{background-color:rgba(14,11,20,.9)!important;backdrop-filter:blur(16px)}';
 }
 var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
@@ -64,10 +65,23 @@ function paint(e){
  if(bd&&blue(bd))set(e,'border-bottom-color','var(--jz-a)');
 }
 function scan(n){if(n.nodeType!==1)return;paint(n);var l=n.getElementsByTagName('*');for(var i=0;i<l.length;i++)paint(l[i]);}
+// tandai tiap kotak hasil; pembungkus yang terlalu tinggi dipecah lagi
+function kids(e){return [].filter.call(e.children,function(k){return k.offsetHeight>44;});}
+function mark(e,depth){
+ kids(e).forEach(function(k){
+  var c=kids(k);
+  if(depth<5&&c.length&&(c.length===1&&k.offsetHeight-c[0].offsetHeight<24||c.length>1&&k.offsetHeight>innerHeight*0.9)){k.removeAttribute('data-jz-card');mark(k,depth+1);}
+  else if(!k.parentElement.closest('[data-jz-card]'))k.setAttribute('data-jz-card','');
+ });
+}
+function all(){
+ scan(document.body);
+ if(glass)[].forEach.call(document.querySelectorAll('#rso,#b_results,#results,[data-testid=mainline]'),function(r){mark(r,0);});
+}
 var timer=0;
-function later(){if(!timer)timer=setTimeout(function(){timer=0;scan(document.body);},250);}
-scan(document.body);
-[600,1500,3000].forEach(function(t){setTimeout(function(){scan(document.body);},t);});
+function later(){if(!timer)timer=setTimeout(function(){timer=0;all();},250);}
+all();
+[600,1500,3000].forEach(function(t){setTimeout(all,t);});
 window.addEventListener('load',later);
 new MutationObserver(later).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 """

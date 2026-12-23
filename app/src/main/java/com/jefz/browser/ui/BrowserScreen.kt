@@ -212,6 +212,8 @@ private fun BrowserMain(vm: BrowserViewModel) {
     val web = tab != null && tab.started
     val hidden = web && tab!!.barsHidden && !vm.menuOpen
 
+    SearchTheme(vm, tab)
+
     val top = with(density) { (if (hidden) statusPx + tabsPx else fullPx).toDp() }
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         Box(Modifier.fillMaxSize().padding(top = top)) {
@@ -245,11 +247,10 @@ private fun BrowserMain(vm: BrowserViewModel) {
 private fun WebArea(vm: BrowserViewModel, tab: TabState) {
     @Suppress("UNUSED_VARIABLE")
     val key = tab.reloadKey
-    // Halaman search di theme Liquid duduk di atas kaca tebal, sama seperti card halaman utama.
+    // Theme Liquid: WebView halaman search tembus; card kaca per kotak dibuat di WebTheme.
     val glass = vm.settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
     AndroidView(
-        modifier = if (glass) Modifier.fillMaxSize().padding(10.dp).liquidGlass(28.dp, thick = true)
-            .clip(RoundedCornerShape(28.dp)) else Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
