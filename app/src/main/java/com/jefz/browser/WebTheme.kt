@@ -31,8 +31,11 @@ css+=TITLE.split(',').map(function(q){return q+','+q+' *';}).join(',')+'{color:'
 if(black&&!glass)css+='html,body{background:#000!important;color-scheme:dark}';
 if(glass){
  css+='html,body,body *,body *::before,body *::after{background-color:transparent!important}html,body{background:transparent!important}';
- css+='body input,body textarea,body form[role=search]>div{background-color:rgba(255,255,255,.08)!important}';
- css+='body [data-jz-card]{background-image:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.03) 40px,rgba(255,255,255,.02) 70%,rgba(255,255,255,.09))!important;border:1px solid rgba(255,255,255,.18)!important;border-top-color:rgba(255,255,255,.45)!important;border-radius:22px!important;box-shadow:inset 0 0 22px rgba(255,255,255,.07),0 6px 16px rgba(0,0,0,.35)!important;margin:8px 6px!important;overflow:hidden!important;box-sizing:border-box!important}';
+ css+='body [data-jz-card]{background-image:linear-gradient(135deg,rgba(255,255,255,.12),rgba(0,0,0,.66) 30%,rgba(0,0,0,.60) 75%,rgba(255,255,255,.08))!important;border:1px solid rgba(255,255,255,.14)!important;border-top-color:rgba(255,255,255,.42)!important;border-bottom-color:rgba(255,255,255,.22)!important;border-radius:28px!important;box-shadow:inset 0 0 18px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.4)!important;margin:8px 6px!important;overflow:hidden!important;box-sizing:border-box!important}';
+ css+='body [data-jz-bar]{background-color:rgba(0,0,0,.5)!important;border:1px solid rgba(255,255,255,.14)!important;border-top-color:rgba(255,255,255,.42)!important;border-bottom-color:rgba(255,255,255,.22)!important;border-radius:23px!important;box-shadow:inset 0 0 12px rgba(255,255,255,.07)!important;box-sizing:border-box!important}';
+ css+='body [data-jz-tab]{display:flex!important;align-items:center!important;justify-content:center!important;height:38px!important;box-sizing:border-box!important;margin:0 2px 0 0!important;padding:0 12px!important;background-color:rgba(255,255,255,.07)!important;border-radius:10px 10px 0 0!important;border-top:2px solid transparent!important;white-space:nowrap}';
+ css+='body [data-jz-tab] *{border-color:transparent!important;margin-top:0!important;margin-bottom:0!important}';
+ css+='body [data-jz-tab="on"]{background-color:rgba(255,255,255,.18)!important;border-top-color:var(--jz-a)!important}';
  css+='body [role=dialog],body [role=menu],body [role=listbox]{background-color:rgba(14,11,20,.9)!important;backdrop-filter:blur(16px)}';
 }
 var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
@@ -74,8 +77,30 @@ function mark(e,depth){
   else if(!k.parentElement.closest('[data-jz-card]'))k.setAttribute('data-jz-card','');
  });
 }
+function bars(){
+ [].forEach.call(document.querySelectorAll('input[name=q],textarea[name=q]'),function(i){
+  var e=i;while(e.parentElement&&e.parentElement!==document.body&&e.parentElement.offsetHeight<=60)e=e.parentElement;
+  if(e!==i)e.setAttribute('data-jz-bar','');
+ });
+ [].forEach.call(document.querySelectorAll('a,button,[role=button]'),function(e){
+  var h=e.offsetHeight;if(h<28||h>60||e.offsetWidth<64||e.closest('[data-jz-bar],[data-jz-tab]'))return;
+  var s=getComputedStyle(e);if(parseFloat(s.borderTopLeftRadius)>=16&&parseFloat(s.borderTopWidth)>0)e.setAttribute('data-jz-bar','');
+ });
+}
+function tabs(){
+ var a=[].filter.call(document.querySelectorAll('a[href*="udm="],a[href*="tbm="],.b_scopebar li a'),function(x){var r=x.getBoundingClientRect();return r.height&&r.top+window.scrollY<260;})[0];
+ if(!a)return;
+ while(a.parentElement&&a.parentElement.children.length<3)a=a.parentElement;
+ var row=a.parentElement;if(!row||row===document.body||row.offsetHeight>80)return;
+ [].forEach.call(row.children,function(t){
+  if(!t.textContent.trim())return;
+  var on=t.matches('.b_active,[aria-current],[selected]')||t.querySelector('[aria-current],[selected]')||!(t.matches('a[href]')||t.querySelector('a[href]'));
+  t.setAttribute('data-jz-tab',on?'on':'');
+ });
+}
 function all(){
  scan(document.body);
+ if(glass){tabs();bars();}
  if(glass)[].forEach.call(document.querySelectorAll('#rso,#b_results,#results,[data-testid=mainline]'),function(r){mark(r,0);});
 }
 var timer=0;
