@@ -209,6 +209,7 @@ private fun BrowserMain(vm: BrowserViewModel) {
     // halaman bisa naik sampai y = 0, yaitu lewat di bawah status bar
     val maxPx = statusPx + chromePx
     val web = tab != null && tab.started
+    Liquid.statusBar = statusPx.toFloat()
 
     SearchTheme(vm, tab)
 
@@ -224,7 +225,7 @@ private fun BrowserMain(vm: BrowserViewModel) {
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         // isi mulai dari y = 0; ruang untuk header ada di dalam halaman, jadi ikut ter-scroll
         val topDp = with(density) { maxPx.toDp() }
-        Box(Modifier.fillMaxSize().topGlass(c.isDark) { maxPx - offset() }) {
+        Box(Modifier.fillMaxSize().topGlass(c.isDark) { maxOf(maxPx - offset(), statusPx.toFloat()) }) {
             if (tab == null || !tab.started) {
                 Box(Modifier.nestedScroll(startScroll)) { StartPage(vm, topDp) }
             } else {
@@ -234,12 +235,11 @@ private fun BrowserMain(vm: BrowserViewModel) {
                 }
             }
         }
-        // TabBar + address bar sembunyi bersamaan
+        // TabBar + address bar sembunyi bersamaan, lewat di bawah status bar seperti halaman
         Box(
-            Modifier.fillMaxWidth().padding(top = with(density) { statusPx.toDp() })
-                .height(with(density) { chromePx.toDp() }).clipToBounds()
+            Modifier.fillMaxWidth().height(topDp).clipToBounds().statusGlass(c.isDark, statusPx.toFloat())
         ) {
-            Column(Modifier.fillMaxWidth().offset { IntOffset(0, -offset().roundToInt().coerceAtMost(chromePx)) }) {
+            Column(Modifier.fillMaxWidth().offset { IntOffset(0, statusPx - offset().roundToInt()) }) {
                 // theme Liquid: latar header = kaca atas, tanpa garis potong
                 Box(Modifier.fillMaxWidth().background(if (c.bg.alpha == 0f) Color.Transparent else c.surface)) { TabStrip(vm) }
                 Column(Modifier.fillMaxWidth().background(c.bg)) {
@@ -284,9 +284,10 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
         },
         onRelease = { it.removeAllViews() }
     )
-    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx) {
+    val dark = LocalJefz.current.isDark
+    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx, dark) {
         while (true) {
-            tab.webView?.let { if (it.width > 0) it.evaluateJavascript(insetJs(headerPx, statusPx, it.width), null) }
+            tab.webView?.let { if (it.width > 0) it.evaluateJavascript(insetJs(headerPx, statusPx, it.width, dark), null) }
             delay(250)
         }
     }

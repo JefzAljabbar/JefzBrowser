@@ -15,6 +15,8 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -40,33 +42,43 @@ fun followScroll(max: Float, get: () -> Float, set: (Float) -> Unit) = object : 
  * [bottom] = batas bawah header yang sedang terlihat (px).
  */
 fun Modifier.topGlass(dark: Boolean, bottom: () -> Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 33) glass(dark, bottom) else shade(dark, bottom)
+    if (Build.VERSION.SDK_INT >= 33) glass(dark, false, bottom) else shade(dark, false, bottom)
+
+/** TabBar & address bar yang lewat di bawah status bar diberi kaca yang sama dengan halaman. */
+fun Modifier.statusGlass(dark: Boolean, status: Float): Modifier =
+    if (Build.VERSION.SDK_INT >= 33) glass(dark, true) { status } else shade(dark, true) { status }
 
 /** Android < 13: tanpa shader, cukup gradasi gelap. */
-private fun Modifier.shade(dark: Boolean, bottom: () -> Float): Modifier = drawWithContent {
+private fun Modifier.shade(dark: Boolean, atop: Boolean, bottom: () -> Float): Modifier = graphicsLayer {
+    // lapisan terpisah supaya SrcAtop hanya mewarnai isi header, bukan halaman di belakangnya
+    if (atop) compositingStrategy = CompositingStrategy.Offscreen
+}.drawWithContent {
     drawContent()
     val b = bottom()
-    Liquid.topBar = b
+    if (!atop) Liquid.topBar = b
     if (b <= 0f) return@drawWithContent
-    val end = b + 18.dp.toPx()
+    val end = if (atop) b else b + 18.dp.toPx()
     val tone = if (dark) Color.Black else Color.White
     drawRect(
         Brush.verticalGradient(
             0f to tone.copy(alpha = 0.75f), ((b - 8.dp.toPx()) / end).coerceIn(0f, 1f) to tone.copy(alpha = 0.62f),
             1f to Color.Transparent, endY = end
         ),
-        size = Size(size.width, end)
+        size = Size(size.width, end),
+        blendMode = if (atop) BlendMode.SrcAtop else BlendMode.SrcOver
     )
 }
 
 @RequiresApi(33)
-private fun Modifier.glass(dark: Boolean, bottom: () -> Float): Modifier = composed {
+private fun Modifier.glass(dark: Boolean, atop: Boolean, bottom: () -> Float): Modifier = composed {
     // kalau shader ditolak perangkat, pakai gradasi biasa (tidak crash)
     val shader = remember { runCatching { RuntimeShader(GLASS) }.getOrNull() }
-    if (shader == null) Modifier.shade(dark, bottom) else Modifier.graphicsLayer {
+    if (shader == null) Modifier.shade(dark, atop, bottom) else Modifier.graphicsLayer {
         val b = bottom()
-        Liquid.topBar = b
+        if (!atop) Liquid.topBar = b
         shader.setFloatUniform("bar", b)
+        shader.setFloatUniform("tail", if (atop) 0f else 18f)
+        shader.setFloatUniform("atop", if (atop) 1f else 0f)
         shader.setFloatUniform("width", size.width)
         shader.setFloatUniform("dp", density)
         shader.setFloatUniform("tone", if (dark) 0f else 1f)
@@ -80,6 +92,8 @@ uniform float bar;
 uniform float width;
 uniform float dp;
 uniform float tone;
+uniform float tail;
+uniform float atop;
 
 half4 at(float2 p) {
   return content.eval(float2(clamp(p.x, 0.5, width - 0.5), max(p.y, 0.5)));
@@ -98,7 +112,7 @@ half4 soft(float2 p) {
 
 half4 main(float2 p) {
   float full = bar - 8.0 * dp;
-  float end = bar + 18.0 * dp;
+  float end = bar + tail * dp;
   if (bar <= 0.0 || p.y >= end) return content.eval(p);
 
   float e = 1.0 - clamp(abs(p.y - full) / (34.0 * dp), 0.0, 1.0);
@@ -110,7 +124,8 @@ half4 main(float2 p) {
   half4 col = half4(red.r, green.g, blue.b, max(green.a, max(red.a, blue.a)));
 
   half t = half(tone);
-  half4 veil = half4(t, t, t, 1.0) * 0.55;
+  // atop: warna kaca hanya menempel pada isi, bagian kosong tetap tembus
+  half4 veil = half4(t, t, t, 1.0) * 0.42 * mix(half(1.0), col.a, half(atop));
   col = veil + col * (1.0 - veil.a);
 
   float k = 1.0 - smoothstep(full, end, p.y);

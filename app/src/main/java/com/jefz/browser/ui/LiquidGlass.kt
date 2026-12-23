@@ -43,6 +43,10 @@ object Liquid {
     @Volatile
     var topBar = 0f
 
+    /** Tinggi status bar (px layar): di zona ini semua kaca ikut tertimpa kaca atas. */
+    @Volatile
+    var statusBar = 0f
+
     /** x, y, lebar, tinggi, radius (px layar); radius negatif = kaca tebal; elemen ke-6 = dalamnya digelapkan. */
     val boxes = ConcurrentHashMap<Any, FloatArray>()
 
@@ -176,6 +180,7 @@ private class LiquidRenderer(private val view: GLSurfaceView, private val densit
         GLES20.glUniform1f(u("hue"), Liquid.hue())
         GLES20.glUniform1i(u("count"), n)
         GLES20.glUniform1f(u("bar"), (Liquid.topBar - loc[1]) / density)
+        GLES20.glUniform1f(u("stat"), (Liquid.statusBar - loc[1]) / density)
         GLES20.glUniform4fv(u("box"), N, boxes, 0)
         GLES20.glUniform1fv(u("rad"), N, radii, 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
@@ -191,7 +196,7 @@ precision highp float;
 precision mediump float;
 #endif
 const float DIM=0.58;
-uniform vec2 res; uniform float time, hue; uniform vec4 box[24]; uniform float rad[24]; uniform int count; uniform float bar;
+uniform vec2 res; uniform float time, hue; uniform vec4 box[24]; uniform float rad[24]; uniform int count; uniform float bar, stat;
 vec3 pal(float s, float v){ vec3 k=clamp(abs(mod(hue/60.+vec3(0,4,2),6.)-3.)-1.,0.,1.); return v*mix(vec3(1),k,s); }
 vec3 wave(vec2 p){
   vec2 q=p/300.;
@@ -220,7 +225,9 @@ void main(){
       n*=sign(d+.001);
       off=-n*e*e*e*46.-d*.07; edge=e; inside=cov;
       keep=cov*(1.-dimc);   // kaca address bar tidak ikut tertimpa kaca atas
-      shade=dimc*.55*smoothstep(2.,14.,-s);   // tengah gelap, tepi kaca tetap bening
+      // gradasi panjang dari tepi ke tengah: tepi kaca & biasannya bening, gelap hanya di dalam
+      float deep=clamp(min(h.x,h.y),24.,56.);
+      shade=dimc*.55*pow(smoothstep(6.,deep,-s),1.35);
       light=pow(e,5.)*(.25+.75*abs(dot(n,normalize(vec2(-.5,-.85)))));
       if(big>.5){
         // kaca tebal: background ASLI dibiaskan, tepi lengkungnya lebar sampai ke dalam
@@ -237,6 +244,7 @@ void main(){
     col=mix(wave(p)*.9, col*(.9-.12*edge)+light*.45, inside);
   } else col=wave(p)*.9;
   col*=1.-shade;
+  keep*=smoothstep(stat-10.,stat+6.,p.y);
   if(bar>0.){
     float k=(1.-smoothstep(bar-8.,bar+18.,p.y))*(1.-keep);
     if(k>0.){

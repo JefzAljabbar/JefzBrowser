@@ -136,42 +136,70 @@ new MutationObserver(later).observe(document.documentElement,{childList:true,sub
  * Memberi ruang setinggi header di atas halaman, supaya header bisa bergerak bersama halaman.
  * Elemen fixed/sticky di atas ikut diturunkan sebesar header yang sedang terlihat.
  */
-fun insetJs(headerPx: Int, statusPx: Int, viewWidth: Int): String =
-    "(function(px,sp,vw){" + INSET_JS + "})($headerPx,$statusPx,$viewWidth);"
+fun insetJs(headerPx: Int, statusPx: Int, viewWidth: Int, dark: Boolean): String =
+    "(function(px,sp,vw,dark){" + INSET_JS + "})($headerPx,$statusPx,$viewWidth,$dark);"
 
 private const val INSET_JS = """
 var d=document,r=d.documentElement,b=d.body;if(!r||!b||!vw)return;
 var s=window.__jzI;
 if(!s){
- s=window.__jzI={off:0,last:scrollY,h:0,sp:0,pad:false};
+ s=window.__jzI={off:0,last:scrollY,h:0,sp:0,pad:false,t:0};
  s.st=d.createElement('style');r.appendChild(s.st);
+ // kaca status bar dibuat di dalam halaman, supaya isi web benar-benar ikut buram
+ s.g=d.createElement('div');s.g.id='jz-glass';r.appendChild(s.g);
  s.top=function(){
   var y=Math.max(scrollY,0);
   s.off=Math.max(0,Math.min(s.off+y-s.last,s.h,y));s.last=y;
   r.style.setProperty('--jz-top',(s.pad?Math.max(s.h-s.off,s.sp):0)+'px');
  };
  addEventListener('scroll',s.top,{passive:true});
+ // menu yang baru dibuka langsung diperiksa
+ addEventListener('click',function(){[60,350].forEach(function(w){setTimeout(function(){s.t=0;if(s.scan)s.scan();},w);});},true);
 }
 s.h=Math.round(px*innerWidth/vw);s.sp=Math.round(sp*innerWidth/vw);
 var locked=/hidden|clip/.test(getComputedStyle(r).overflowY+getComputedStyle(b).overflowY)
  &&(d.scrollingElement||r).scrollHeight-(s.pad?s.h:0)<=innerHeight+2;
 s.pad=!locked;
-var css=s.pad?'html{padding-top:'+s.h+'px!important}[data-jz-fix=f]{margin-top:var(--jz-top)!important}[data-jz-fix=s]{top:var(--jz-top)!important}':'';
+var tone=dark?'0,0,0':'255,255,255',fade='linear-gradient(#000 60%,transparent)';
+var css=s.pad?'html{padding-top:'+s.h+'px!important}'
+ +'[data-jz-fix=f],[data-jz-fix=F]{margin-top:var(--jz-top)!important}'
+ +'[data-jz-fix=F]{max-height:calc(100% - var(--jz-top))!important;box-sizing:border-box!important}'
+ +'[data-jz-fix=s]{top:calc(var(--jz-o,0px) + var(--jz-top))!important}'
+ +'[data-jz-fix=a]{margin-top:'+s.h+'px!important}'
+ +'#jz-glass{display:block!important;position:fixed!important;top:0!important;left:0!important;right:0!important;height:'+Math.round(s.sp*1.4)+'px!important;'
+ +'z-index:2147483647!important;pointer-events:none!important;'
+ +'background:linear-gradient(rgba('+tone+',.34),rgba('+tone+',.12) 65%,rgba('+tone+',0))!important;'
+ +'-webkit-backdrop-filter:blur(14px) saturate(1.5)!important;backdrop-filter:blur(14px) saturate(1.5)!important;'
+ +'-webkit-mask-image:'+fade+'!important;mask-image:'+fade+'!important}'
+ :'#jz-glass{display:none!important}';
 if(s.st.textContent!==css)s.st.textContent=css;
 if(window.JzBridge&&JzBridge.onInset)JzBridge.onInset(s.pad);
 s.top();
-if(!s.pad)return;
 function inner(e){
  for(var p=e.parentElement;p&&p!==b&&p!==r;p=p.parentElement)if(/auto|scroll/.test(getComputedStyle(p).overflowY))return true;
  return false;
 }
-var vis=Math.max(s.h-s.off,s.sp);
-[2,vis+2].forEach(function(y){[8,innerWidth/2,innerWidth-8].forEach(function(x){
- d.elementsFromPoint(x,y).forEach(function(e){
-  if(e===r||e===b||e.hasAttribute('data-jz-fix')||e.offsetHeight>innerHeight*0.5)return;
+// semua menu di area header (fixed, sticky, absolute) diturunkan supaya tidak tertutup
+s.scan=function(){
+ var now=Date.now();if(!s.pad||now-s.t<400)return;s.t=now;
+ var l=b.getElementsByTagName('*'),flat=getComputedStyle(b).position==='static';
+ for(var i=-1;i<l.length;i++){
+  var e=i<0?b:l[i],m=e.getAttribute('data-jz-fix');
+  if(m){
+   if(getComputedStyle(e).position!==(m==='s'?'sticky':m==='a'?'absolute':'fixed'))e.removeAttribute('data-jz-fix');
+   continue;
+  }
+  var q=e.getBoundingClientRect();
+  if(!q.width||!q.height||q.bottom<=0||q.top>=s.h)continue;
   var c=getComputedStyle(e),t=parseFloat(c.top);
-  if(c.position==='fixed'&&t<s.h)e.setAttribute('data-jz-fix','f');
-  else if(c.position==='sticky'&&t<=1&&!inner(e))e.setAttribute('data-jz-fix','s');
- });
-});});
+  if(c.position==='fixed'){
+   if(t<s.h)e.setAttribute('data-jz-fix',q.height>innerHeight*0.5?'F':'f');
+  }else if(c.position==='sticky'){
+   if(t<s.h&&!inner(e)){e.style.setProperty('--jz-o',Math.max(t,0)+'px');e.setAttribute('data-jz-fix','s');}
+  }else if(c.position==='absolute'){
+   if((e===b||!e.offsetParent||e.offsetParent===b&&flat)&&q.top+scrollY<s.h-1)e.setAttribute('data-jz-fix','a');
+  }
+ }
+};
+s.scan();
 """
