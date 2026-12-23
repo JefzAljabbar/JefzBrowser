@@ -10,21 +10,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun statusTopPx(): Int = WindowInsets.statusBars.union(WindowInsets.displayCutout).getTop(LocalDensity.current)
@@ -42,12 +45,10 @@ fun followScroll(max: Float, get: () -> Float, set: (Float) -> Unit) = object : 
  * [bottom] = batas bawah header yang sedang terlihat (px).
  * Hanya untuk isi Compose; halaman web diburamkan dari dalam halaman (lihat insetJs).
  */
-fun Modifier.topGlass(dark: Boolean, nav: Float = 0f, bottom: () -> Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 31) frost(dark, false, nav, bottom) else shade(dark, false, nav, bottom)
+fun Modifier.topGlass(dark: Boolean, nav: Float = 0f, bottom: () -> Float): Modifier = frost(dark, false, nav, bottom)
 
 /** TabBar & address bar yang lewat di bawah status bar diberi kaca yang sama dengan halaman. */
-fun Modifier.statusGlass(dark: Boolean, status: Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 31) frost(dark, true, 0f) { status } else shade(dark, true, 0f) { status }
+fun Modifier.statusGlass(dark: Boolean, status: Float): Modifier = frost(dark, true, 0f) { status }
 
 private fun Modifier.frost(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = composed {
     val sharp = rememberGraphicsLayer()
@@ -60,53 +61,47 @@ private fun Modifier.frost(dark: Boolean, atop: Boolean, nav: Float, bottom: () 
         sharp.record { this@drawWithContent.drawContent() }
         clipRect(top = b, bottom = low) { drawLayer(sharp) }
 
-        val radius = 14.dp.toPx()
-        // warna kaca; SrcAtop: bagian kosong tetap tembus
         val tone = (if (dark) Color.Black else Color.White).copy(alpha = 0.35f)
-        if (b > 0f) {
-            topBlur.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
-            topBlur.record {
-                drawLayer(sharp)
-                drawRect(tone, blendMode = BlendMode.SrcAtop)
-            }
-            clipRect(bottom = b) { drawLayer(topBlur) }
-        }
-        if (nav > 0f) {
-            navBlur.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
-            navBlur.record {
-                drawLayer(sharp)
-                drawRect(tone, blendMode = BlendMode.SrcAtop)
-            }
-            clipRect(top = low) { drawLayer(navBlur) }
-        }
+        if (b > 0f) glassZone(sharp, topBlur, Rect(0f, 0f, size.width, b), tone, atop)
+        if (nav > 0f) glassZone(sharp, navBlur, Rect(0f, low, size.width, size.height), tone, atop)
     }
 }
 
-/** Android < 12: tidak ada blur bawaan, cukup gradasi gelap. */
-private fun Modifier.shade(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = graphicsLayer {
-    // lapisan terpisah supaya SrcAtop hanya mewarnai isi header, bukan halaman di belakangnya
-    if (atop) compositingStrategy = CompositingStrategy.Offscreen
-}.drawWithContent {
-    drawContent()
-    val b = bottom()
-    if (!atop) Liquid.topBar = b
-    if (nav > 0f) {
-        val low = if (dark) Color.Black else Color.White
-        val start = size.height - nav - 10.dp.toPx()
-        drawRect(
-            Brush.verticalGradient(listOf(Color.Transparent, low.copy(alpha = 0.6f)), startY = start, endY = size.height),
-            topLeft = Offset(0f, start), size = Size(size.width, size.height - start)
-        )
+/** Titik sampel blur untuk Android < 12 (dp): tengah + dua lingkaran. */
+private val SOFT: List<Offset> = listOf(Offset.Zero) + listOf(3.5f, 7f).flatMap { r ->
+    (0 until 8).map { i ->
+        val a = i * 0.785398f + r
+        Offset(cos(a) * r, sin(a) * r)
     }
-    if (b <= 0f) return@drawWithContent
-    val end = if (atop) b else b + 18.dp.toPx()
-    val tone = if (dark) Color.Black else Color.White
-    drawRect(
-        Brush.verticalGradient(
-            0f to tone.copy(alpha = 0.75f), ((b - 8.dp.toPx()) / end).coerceIn(0f, 1f) to tone.copy(alpha = 0.62f),
-            1f to Color.Transparent, endY = end
-        ),
-        size = Size(size.width, end),
-        blendMode = if (atop) BlendMode.SrcAtop else BlendMode.SrcOver
-    )
+}
+
+/** Gambar ulang [sharp] dalam keadaan buram di kotak [zone]. [atop]: warna kaca hanya menempel pada isi. */
+private fun DrawScope.glassZone(sharp: GraphicsLayer, blur: GraphicsLayer, zone: Rect, tone: Color, atop: Boolean) {
+    val mode = if (atop) BlendMode.SrcAtop else BlendMode.SrcOver
+    clipRect(zone.left, zone.top, zone.right, zone.bottom) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val radius = 14.dp.toPx()
+            blur.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            blur.record {
+                drawLayer(sharp)
+                drawRect(tone, blendMode = mode)
+            }
+            drawLayer(blur)
+        } else {
+            // Android < 12 tidak punya blur bawaan: isi digambar berkali-kali sedikit bergeser lalu dirata-rata
+            val canvas = drawContext.canvas
+            val copy = Paint().apply {
+                alpha = 1f / SOFT.size
+                blendMode = BlendMode.Plus
+            }
+            canvas.saveLayer(zone, Paint())
+            SOFT.forEach { o ->
+                canvas.saveLayer(zone, copy)
+                translate(o.x.dp.toPx(), o.y.dp.toPx()) { drawLayer(sharp) }
+                canvas.restore()
+            }
+            drawRect(tone, zone.topLeft, zone.size, blendMode = mode)
+            canvas.restore()
+        }
+    }
 }

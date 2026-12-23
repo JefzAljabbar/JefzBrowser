@@ -146,6 +146,7 @@ import com.jefz.browser.displayUrl
 import com.jefz.browser.insetJs
 import com.jefz.browser.isSearchPage
 import com.jefz.browser.searchThemeJs
+import com.jefz.browser.siteThemeJs
 import kotlinx.coroutines.delay
 
 private const val WA_URL = "https://web.whatsapp.com/"
@@ -279,8 +280,8 @@ private fun BrowserMain(vm: BrowserViewModel) {
 private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx: Int, navPx: Int) {
     @Suppress("UNUSED_VARIABLE")
     val key = tab.reloadKey
-    // Theme Liquid: WebView halaman search tembus; card kaca per kotak dibuat di WebTheme.
-    val glass = vm.settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
+    // Theme Liquid: WebView halaman search & web berlatar polos tembus; card kaca dibuat di WebTheme.
+    val glass = vm.settings.appTheme == AppTheme.LIQUID && (isSearchPage(tab.url) || tab.glassSite)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx -> FrameLayout(ctx) },
@@ -332,12 +333,27 @@ private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
     val c = LocalJefz.current
     val black = vm.settings.appTheme == AppTheme.BLACK || vm.settings.appTheme == AppTheme.LIQUID
     val glass = vm.settings.appTheme == AppTheme.LIQUID
-    LaunchedEffect(tab?.id, tab?.url, tab?.reloadKey, black, glass, c) {
+    LaunchedEffect(tab?.id, tab?.url, tab?.reloadKey, tab?.glassSite, black, glass, c) {
         val t = tab ?: return@LaunchedEffect
         val search = isSearchPage(t.url)
-        // WebView dibuat tembus hanya di halaman search theme Liquid.
-        t.webView?.setBackgroundColor(if (search && glass) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
-        if (!search) return@LaunchedEffect
+        // WebView dibuat tembus hanya di theme Liquid: halaman search & web berlatar polos.
+        t.webView?.setBackgroundColor(if (glass && (search || t.glassSite)) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
+        if (!search) {
+            if (!t.url.startsWith("http")) return@LaunchedEffect
+            if (!glass) {
+                t.webView?.evaluateJavascript("if(window.__jzG)location.reload()", null)
+                return@LaunchedEffect
+            }
+            while (true) {
+                val hsv = FloatArray(3)
+                android.graphics.Color.colorToHSV(c.accent.toArgb(), hsv)
+                hsv[0] = (hsv[0] + 180f) % 360f
+                val a = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
+                val v = "#%06X".format(android.graphics.Color.HSVToColor(hsv) and 0xFFFFFF)
+                t.webView?.evaluateJavascript(siteThemeJs(a, v), null)
+                delay(400)
+            }
+        }
         while (true) {
             val hex = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
             t.webView?.evaluateJavascript(searchThemeJs(black, glass, hex), null)

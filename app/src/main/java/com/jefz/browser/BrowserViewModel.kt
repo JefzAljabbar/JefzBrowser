@@ -75,6 +75,8 @@ class TabState(val id: Long) {
     /** false untuk halaman seperti aplikasi web (tidak bisa di-scroll): WebView ditaruh di bawah header. */
     var padded by mutableStateOf(true)
     var fabAdd by mutableStateOf(false)
+    /** Web berlatar polos yang sudah diberi efek Liquid (WebView dibuat tembus). */
+    var glassSite by mutableStateOf(false)
     var reloadedAt = 0L
     var parentId: Long? = null
     var popupInit = false
@@ -670,6 +672,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.started = true
             tab.header = 0f
             tab.padded = true
+            tab.glassSite = false
             (view as? JefzWebView)?.setCards("")
             tab.fabAdd = false
             tab.pull = 0f
@@ -818,9 +821,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         @JavascriptInterface
         fun onCards(data: String) {
             mainHandler.post {
-                val ok = settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
+                val ok = settings.appTheme == AppTheme.LIQUID && (isSearchPage(tab.url) || tab.glassSite)
                 (tab.webView as? JefzWebView)?.setCards(if (ok) data else "")
             }
+        }
+
+        @JavascriptInterface
+        fun onGlass(on: Boolean) {
+            mainHandler.post { tab.glassSite = on && settings.appTheme == AppTheme.LIQUID }
         }
 
         @JavascriptInterface

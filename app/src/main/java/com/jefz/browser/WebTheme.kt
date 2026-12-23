@@ -163,6 +163,87 @@ window.addEventListener('load',later);
 new MutationObserver(later).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 """
 
+/** Efek Liquid untuk web lain yang latarnya masih polos (tanpa gambar/canvas sendiri). */
+fun siteThemeJs(accent: String, opposite: String): String =
+    "(function(accent,opposite){" + SITE_JS + "})('$accent','$opposite');"
+
+private const val SITE_JS = """
+var root=document.documentElement,b=document.body;if(!root||!b||!window.JzBridge||!JzBridge.onGlass)return;
+root.style.setProperty('--jz-a',accent);root.style.setProperty('--jz-v',opposite);
+if(window.__jzG!==undefined){JzBridge.onGlass(window.__jzG);if(window.__jzSend)window.__jzSend();return;}
+if(!window.__jzW)window.__jzW=Date.now();
+if(document.readyState==='loading'||document.readyState!=='complete'&&Date.now()-window.__jzW<2500)return;
+function plain(){
+ if(getComputedStyle(root).backgroundImage!=='none'||getComputedStyle(b).backgroundImage!=='none')return false;
+ var l=b.getElementsByTagName('*');
+ for(var i=0;i<l.length;i++){
+  var e=l[i];if(e.clientWidth<innerWidth*0.9||e.clientHeight<innerHeight*0.9)continue;
+  var s=getComputedStyle(e);
+  if((/fixed|absolute/.test(s.position)||+s.zIndex<0)&&(/^(CANVAS|VIDEO|IMG)$/.test(e.tagName)||s.backgroundImage!=='none'))return false;
+ }
+ return true;
+}
+window.__jzG=plain();JzBridge.onGlass(window.__jzG);
+if(!window.__jzG)return;
+var css='html,body{background:transparent!important;color-scheme:dark}body{color:#E6E6EC}'
+ +'[data-jz-t]{color:#DCDCE4!important}[data-jz-c]{color:var(--jz-c)!important}'
+ +'[data-jz-card]{background-image:none!important;border:1px solid rgba(255,255,255,.08)!important;border-top-color:rgba(255,255,255,.42)!important;border-bottom-color:rgba(255,255,255,.2)!important;border-radius:24px!important;box-shadow:none!important;box-sizing:border-box!important;text-shadow:0 1px 2px rgba(0,0,0,.9)}'
+ +'body h1 a:visited,body h2 a:visited,body h3 a:visited,body a:visited h1,body a:visited h2,body a:visited h3{color:var(--jz-v)!important}';
+var st=document.createElement('style');st.textContent=css;(document.head||root).appendChild(st);
+function rgb(v){var m=v.match(/[\d.]+/g);return m?{r:+m[0],g:+m[1],b:+m[2],a:m.length>3?+m[3]:1}:null;}
+function neutral(c){return !!c&&Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b)<48;}
+function set(e,p,v){e.style.setProperty(p,v,'important');}
+function card(e,r){
+ if(r.width<innerWidth*0.6||r.height<70||r.height>innerHeight*0.9||e===b||e.parentElement.closest('[data-jz-card]'))return;
+ e.setAttribute('data-jz-card','');
+ if(parseFloat(getComputedStyle(e).paddingLeft)<8)set(e,'padding','10px');
+}
+function paint(e){
+ if(/^(IMG|VIDEO|CANVAS|IFRAME|SCRIPT|STYLE|PICTURE)$/.test(e.tagName)||/svg/.test(e.namespaceURI)||e.hasAttribute('data-jz-p'))return;
+ e.setAttribute('data-jz-p','');
+ var s=getComputedStyle(e),bg=rgb(s.backgroundColor),fg=rgb(s.color),gi=s.backgroundImage,solid=!!bg&&bg.a>0.5,keep=false;
+ if(gi!=='none'){
+  var g=gi.indexOf('url(')<0&&gi.match(/rgba?\([^)]*\)/g);
+  if(g&&g.every(function(v){return neutral(rgb(v));}))set(e,'background-image','none');else keep=true;
+ }
+ // tombol / kotak berwarna dibiarkan apa adanya beserta teksnya
+ if(solid&&!neutral(bg))keep=true;
+ if(keep&&e!==b)e.setAttribute('data-jz-k','');
+ if(solid&&!keep&&e!==b){
+  var r=e.getBoundingClientRect();
+  if(/fixed|sticky|absolute/.test(s.position)&&r.height>40){set(e,'background-color','rgba(14,11,20,.86)');set(e,'backdrop-filter','blur(16px)');}
+  else if(/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.tagName)||r.height<=60)set(e,'background-color','rgba(255,255,255,.1)');
+  else{set(e,'background-color','transparent');card(e,r);}
+ }else if(!solid&&(e.tagName==='ARTICLE'||/(^|[-_ ])card([-_ ]|$)/i.test(e.className)||s.boxShadow!=='none'))card(e,e.getBoundingClientRect());
+ // teks gelap diterangkan supaya terbaca di atas latar Liquid
+ if(fg&&!e.closest('[data-jz-k]')&&(fg.r*0.299+fg.g*0.587+fg.b*0.114)<140){
+  if(neutral(fg))e.setAttribute('data-jz-t','');
+  else{set(e,'--jz-c','rgb('+[fg.r,fg.g,fg.b].map(function(v){return Math.round(v+(255-v)*0.55);}).join(',')+')');e.setAttribute('data-jz-c','');}
+ }
+}
+var sent='';
+function send(){
+ if(!JzBridge.onCards)return;
+ var l=[];
+ [].forEach.call(document.querySelectorAll('[data-jz-card]'),function(e){
+  var r=e.getBoundingClientRect();
+  if(r.width>40&&r.height>40&&l.length<60)l.push([r.left+scrollX,r.top+scrollY,r.width,r.height].map(Math.round).join(','));
+ });
+ var v=innerWidth+'|'+l.join(';');
+ if(v!==sent){sent=v;JzBridge.onCards(v);}
+}
+window.__jzSend=send;
+function all(){
+ paint(b);
+ var l=b.getElementsByTagName('*');for(var i=0;i<l.length;i++)paint(l[i]);
+ send();
+}
+var timer=0;
+function later(){if(!timer)timer=setTimeout(function(){timer=0;all();},250);}
+all();
+new MutationObserver(later).observe(b,{childList:true,subtree:true});
+"""
+
 /**
  * Memberi ruang setinggi header di atas halaman, supaya header bisa bergerak bersama halaman.
  * Elemen fixed/sticky di atas ikut diturunkan sebesar header yang sedang terlihat.
