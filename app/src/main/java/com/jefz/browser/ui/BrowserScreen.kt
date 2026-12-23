@@ -173,7 +173,10 @@ fun BrowserRoot(vm: BrowserViewModel) {
         BackHandler(enabled = vm.canHandleBack) { vm.onBack() }
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
-            if (vm.settings.appTheme == AppTheme.LIQUID) LiquidBackground()
+            if (vm.settings.appTheme == AppTheme.LIQUID) {
+                val t = vm.activeTab
+                LiquidBackground(vm.screen == Screen.BROWSER && t != null && t.started && t.padded && t.covered)
+            }
             // Ada popup/menu/dialog: isi di belakang diburamkan supaya fokus ke card.
             // window tidak fokus = ada dialog/dropdown lain (mis. <select> di halaman web)
             val popup = vm.menuOpen || vm.jsDialog != null || vm.pendingCred != null || vm.ctxMenu != null ||
@@ -361,7 +364,7 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
                     it.evaluateJavascript(insetJs(headerPx, statusPx, navPx, it.width, dark), null)
                 }
             }
-            delay(250)
+            delay(if (tab.covered) 250L else 60L)
         }
     }
     Box(Modifier.padding(top = if (tab.padded) with(LocalDensity.current) { headerPx.toDp() } else 0.dp)) {
@@ -417,13 +420,13 @@ private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
                 val a = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
                 val v = "#%06X".format(android.graphics.Color.HSVToColor(hsv) and 0xFFFFFF)
                 t.webView?.evaluateJavascript(siteThemeJs(a, v), null)
-                delay(400)
+                delay(if (t.covered) 400L else 60L)
             }
         }
         while (true) {
             val hex = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
             t.webView?.evaluateJavascript(searchThemeJs(black, glass, hex), null)
-            delay(300)
+            delay(if (t.covered) 300L else 60L)
         }
     }
 }

@@ -77,6 +77,9 @@ class TabState(val id: Long) {
     var fabAdd by mutableStateOf(false)
     /** Web berlatar polos yang sudah diberi efek Liquid (WebView dibuat tembus). */
     var glassSite by mutableStateOf(false)
+    /** Halaman sudah menutupi latar aplikasi (animasi bawaan boleh berhenti). */
+    var covered by mutableStateOf(false)
+    var committed = false
     var reloadedAt = 0L
     var parentId: Long? = null
     var popupInit = false
@@ -642,6 +645,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.isForMainFrame && request.hasGesture() && request.url.scheme?.startsWith("http") == true) {
+                tab.loading = true
+                tab.progress = 8
+            }
             val uri = request.url
             val scheme = uri.scheme ?: ""
             val url = uri.toString()
@@ -674,11 +681,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.padded = true
             tab.glassSite = false
             (view as? JefzWebView)?.setCards("")
+            tab.covered = false
+            tab.committed = false
             // Liquid: sembunyikan sampai theme terpasang, supaya latar bawaan web tidak berkedip
             if (settings.appTheme == AppTheme.LIQUID && url?.startsWith("http") == true) {
                 view.alpha = 0.01f
                 mainHandler.removeCallbacksAndMessages(view)
-                mainHandler.postAtTime({ view.alpha = 1f }, view, SystemClock.uptimeMillis() + 5000)
+                mainHandler.postAtTime({ view.alpha = 1f }, view, SystemClock.uptimeMillis() + 4000)
             } else view.alpha = 1f
             tab.fabAdd = false
             tab.pull = 0f
@@ -690,10 +699,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             nav(view)
         }
 
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            tab.committed = true
+            mainHandler.postAtTime({ view.alpha = 1f }, view, SystemClock.uptimeMillis() + 1200)
+        }
+
         override fun onPageFinished(view: WebView, url: String?) {
             tab.loading = false
             tab.progress = 100
-            mainHandler.postAtTime({ view.alpha = 1f }, view, SystemClock.uptimeMillis() + 3200)
             tab.popupInit = false
             lastFinish = SystemClock.elapsedRealtime()
             nav(view)
@@ -837,13 +850,20 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         fun onGlass(on: Boolean) {
             mainHandler.post {
                 tab.glassSite = on && settings.appTheme == AppTheme.LIQUID
-                if (!on) tab.webView?.alpha = 1f
+                if (!on && tab.committed) {
+                    tab.webView?.alpha = 1f
+                    tab.covered = true
+                }
             }
         }
 
         @JavascriptInterface
         fun onReady() {
-            mainHandler.post { tab.webView?.alpha = 1f }
+            mainHandler.post {
+                if (!tab.committed) return@post
+                tab.webView?.alpha = 1f
+                tab.covered = true
+            }
         }
 
         @JavascriptInterface

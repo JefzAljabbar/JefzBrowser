@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -164,17 +166,19 @@ fun Modifier.jefzCard(radius: Dp = 28.dp, solid: Color = LocalJefz.current.surfa
 }
 
 @Composable
-fun LiquidBackground() {
+fun LiquidBackground(paused: Boolean = false) {
+    val stop = rememberUpdatedState(paused)
     val owner = LocalLifecycleOwner.current
     val holder = remember { arrayOfNulls<LiquidView>(1) }
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_PAUSE) holder[0]?.onPause()
-            if (e == Lifecycle.Event.ON_RESUME) holder[0]?.onResume()
+            if (e == Lifecycle.Event.ON_RESUME && !stop.value) holder[0]?.onResume()
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
+    LaunchedEffect(paused) { if (paused) holder[0]?.onPause() else holder[0]?.onResume() }
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { LiquidView(it).also { v -> holder[0] = v } })
 }
 
