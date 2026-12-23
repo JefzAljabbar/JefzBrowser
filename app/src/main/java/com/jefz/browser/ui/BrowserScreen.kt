@@ -15,6 +15,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import com.jefz.browser.JefzWebView
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.BorderStroke
 import android.widget.FrameLayout
@@ -311,7 +313,10 @@ private fun BrowserMain(vm: BrowserViewModel) {
         Box(
             Modifier.fillMaxWidth().height(topDp).clipToBounds().statusGlass(c.isDark, statusPx.toFloat())
         ) {
-            Column(Modifier.fillMaxWidth().offset { IntOffset(0, statusPx - offset().roundToInt()) }) {
+            Column(
+                Modifier.fillMaxWidth().offset { IntOffset(0, statusPx - offset().roundToInt()) }
+                    .onGloballyPositioned { Liquid.headerTop = it.positionInWindow().y }
+            ) {
                 // theme Liquid: latar header = kaca atas, tanpa garis potong
                 Box(Modifier.fillMaxWidth().background(if (c.bg.alpha == 0f) Color.Transparent else c.surface)) { TabStrip(vm) }
                 Column(Modifier.fillMaxWidth().background(c.bg)) {
@@ -364,7 +369,7 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
                     if (glass) {
                         val h = Liquid.hue()
                         val d = it.resources.displayMetrics.density
-                        val p = headerPills(it, tab, headerPx)
+                        val p = headerPills(it, headerPx, statusPx)
                         it.evaluateJavascript("window.__jzL?(__jzL.set($h,${it.width},$d,'$p'),1):0") { r ->
                             if (r != "1") it.evaluateJavascript(liquidPageJs(h, it.width, d, p), null)
                         }
@@ -383,12 +388,13 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
 }
 
 /** Kotak kaca address bar, supaya ikut digambar latar di dalam halaman. */
-private fun headerPills(wv: android.view.View, tab: TabState, headerPx: Int): String {
+private fun headerPills(wv: android.view.View, headerPx: Int, statusPx: Int): String {
     val at = IntArray(2)
     wv.getLocationInWindow(at)
     return Liquid.boxes.values
         .filter { it.size == 5 && it[4] > 0f && it[2] > 0f && it[1] - at[1] + it[3] <= headerPx + 8 }
-        .joinToString(";") { "${it[0] - at[0]},${it[1] - at[1] + tab.header},${it[2]},${it[3]}" }
+        // letak saat header tampil penuh; geserannya dikurangi di dalam halaman
+        .joinToString(";") { "${it[0] - at[0]},${it[1] - Liquid.headerTop + statusPx - at[1]},${it[2]},${it[3]}" }
 }
 
 @Composable
@@ -433,7 +439,7 @@ private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
                 t.webView?.evaluateJavascript("window.__jzG===undefined?0:($css('--jz-a','$a'),$css('--jz-v','$v'),JzBridge.onGlass(!!window.__jzG),1)") { r ->
                     if (r != "1") t.webView?.evaluateJavascript(siteThemeJs(a, v), null)
                 }
-                delay(if (t.covered) 400L else 60L)
+                delay(if (t.covered) 800L else 60L)
             }
         }
         while (true) {

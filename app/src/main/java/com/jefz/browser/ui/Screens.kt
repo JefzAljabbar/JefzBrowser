@@ -208,12 +208,16 @@ fun TabsScreen(vm: BrowserViewModel) {
 private fun TabCard(vm: BrowserViewModel, t: TabState, selectMode: Boolean, isSelected: Boolean, onToggle: () -> Unit) {
     val c = LocalJefz.current
     val shape = RoundedCornerShape(24.dp)
-    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-        if (v != SwipeToDismissBoxValue.Settled) {
-            vm.closeTabs(listOf(t.id))
-            true
-        } else false
-    })
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            if (v != SwipeToDismissBoxValue.Settled) {
+                vm.closeTabs(listOf(t.id))
+                true
+            } else false
+        },
+        // bawaan terlalu peka (56dp): tab ikut tertutup saat cuma scroll agak miring
+        positionalThreshold = { distance -> distance * 0.4f }
+    )
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = !selectMode,

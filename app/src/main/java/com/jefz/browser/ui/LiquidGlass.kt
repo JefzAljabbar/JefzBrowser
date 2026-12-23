@@ -4,6 +4,7 @@ import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
+import android.view.Choreographer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +19,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -41,9 +42,23 @@ object Liquid {
     private var to = from + 90f
     private var start = SystemClock.uptimeMillis()
 
+    /** Dipanggil kalau posisi kaca berubah, supaya latar langsung digambar ulang. */
+    @Volatile
+    var onChange: (() -> Unit)? = null
+
     /** Batas bawah kaca atas (px layar). */
     @Volatile
     var topBar = 0f
+        set(value) {
+            if (field != value) {
+                field = value
+                onChange?.invoke()
+            }
+        }
+
+    /** Posisi atas kolom header (px layar), untuk menghitung letak kaca address bar. */
+    @Volatile
+    var headerTop = 0f
 
     /** Tinggi status bar (px layar): di zona ini semua kaca ikut tertimpa kaca atas. */
     @Volatile
@@ -51,6 +66,15 @@ object Liquid {
 
     /** x, y, lebar, tinggi, radius (px layar); radius negatif = kaca tebal; elemen ke-6 = dalamnya digelapkan. */
     val boxes = ConcurrentHashMap<Any, FloatArray>()
+
+    fun put(key: Any, box: FloatArray) {
+        val old = boxes.put(key, box)
+        if (old == null || !old.contentEquals(box)) onChange?.invoke()
+    }
+
+    fun remove(key: Any) {
+        if (boxes.remove(key) != null) onChange?.invoke()
+    }
 
     @Synchronized
     fun hue(): Float {
@@ -141,11 +165,12 @@ void main(){
 fun Modifier.liquidGlass(radius: Dp, thick: Boolean = false): Modifier = composed {
     val key = remember { Any() }
     val r = with(LocalDensity.current) { radius.toPx() }
-    DisposableEffect(key) { onDispose { Liquid.boxes.remove(key) } }
+    DisposableEffect(key) { onDispose { Liquid.remove(key) } }
     val shape = RoundedCornerShape(radius)
     onGloballyPositioned {
-        val b = it.boundsInWindow()
-        Liquid.boxes[key] = floatArrayOf(b.left, b.top, b.width, b.height, if (thick) -r else r)
+        // ukuran penuh, bukan yang terpotong: bentuk kaca tidak berubah saat card keluar layar
+        val p = it.positionInWindow()
+        Liquid.put(key, floatArrayOf(p.x, p.y, it.size.width.toFloat(), it.size.height.toFloat(), if (thick) -r else r))
     }.border(
         1.dp,
         Brush.verticalGradient(listOf(Color.White.copy(alpha = if (thick) 0.42f else 0.28f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.20f))),
@@ -182,10 +207,62 @@ fun LiquidBackground(paused: Boolean = false) {
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { LiquidView(it).also { v -> holder[0] = v } })
 }
 
-private class LiquidView(ctx: Context) : GLSurfaceView(ctx) {
+private class LiquidView(ctx: Context) : GLSurfaceView(ctx), Choreographer.FrameCallback {
+    private var running = false
+    private var paused = false
+    private var drawnAt = 0L
+
     init {
         setEGLContextClientVersion(2)
         setRenderer(LiquidRenderer(this, resources.displayMetrics.density))
+        // digambar seirama layar, dan langsung saat card bergeser (tidak antre di belakang)
+        renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!running) return
+        // animasi latar cukup ~60 fps
+        if (frameTimeNanos - drawnAt >= 15_000_000L) {
+            drawnAt = frameTimeNanos
+            requestRender()
+        }
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun start() {
+        if (running || paused) return
+        running = true
+        requestRender()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun stop() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        paused = false
+        if (isAttachedToWindow) start()
+    }
+
+    override fun onPause() {
+        paused = true
+        stop()
+        super.onPause()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        Liquid.onChange = { if (running) requestRender() }
+        start()
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        Liquid.onChange = null
+        super.onDetachedFromWindow()
     }
 
     // canvas diperkecil: 1 piksel = 1.25dp, sama seperti versi web
@@ -227,16 +304,19 @@ private class LiquidRenderer(private val view: GLSurfaceView, private val densit
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        // batasi ~60 fps supaya animasi halus
-        val wait = 16 - (SystemClock.uptimeMillis() - last)
-        if (wait > 0) SystemClock.sleep(wait)
         last = SystemClock.uptimeMillis()
 
         view.getLocationInWindow(loc)
         var n = 0
-        for (b in Liquid.boxes.values) {
-            if (n == N) break
-            if (b[2] <= 0f || b[3] <= 0f) continue
+        // hanya yang terlihat, urutannya tetap: card dari atas ke bawah, kaca address bar paling atas
+        val seen = Liquid.boxes.values.filter {
+            val x = it[0] - loc[0]
+            val y = it[1] - loc[1]
+            it[2] > 0f && it[3] > 0f && x + it[2] > 0f && y + it[3] > 0f && x < view.width && y < view.height
+        }
+        val pills = seen.filter { it[4] > 0f }.sortedBy { it[1] }.take(N)
+        val cards = seen.filter { it[4] <= 0f }.sortedBy { it[1] }.take(N - pills.size)
+        for (b in cards + pills) {
             boxes[n * 4] = (b[0] - loc[0]) / density
             boxes[n * 4 + 1] = (b[1] - loc[1]) / density
             boxes[n * 4 + 2] = b[2] / density
