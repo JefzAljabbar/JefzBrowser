@@ -183,8 +183,34 @@ if(!addCss()){var mo=new MutationObserver(function(){if(addCss())mo.disconnect()
 })();
 """
 
-    fun build(blockAds: Boolean, antiDetect: Boolean, blockPopups: Boolean): String {
+    private const val CHROME = """
+(function(){try{if(!window.chrome)window.chrome={app:{},runtime:{}};}catch(e){}})();
+"""
+
+    private const val DESKTOP = """
+(function(){
+ if(window.top!==window||window.__jzDesk)return;window.__jzDesk=1;
+ try{
+  Object.defineProperty(Navigator.prototype,'platform',{configurable:true,get:function(){return 'Win32';}});
+  Object.defineProperty(Navigator.prototype,'maxTouchPoints',{configurable:true,get:function(){return 0;}});
+  var mm=window.matchMedia.bind(window);
+  window.matchMedia=function(q){return mm(String(q).replace(/\((any-)?hover:\s*hover\)|\((any-)?pointer:\s*fine\)/g,'(min-width:0px)'));};
+ }catch(e){}
+ var want='width=1280, initial-scale='+(screen.width/1280).toFixed(3)+', minimum-scale=0.1, maximum-scale=5, user-scalable=yes';
+ function fix(){
+  var l=document.querySelectorAll('meta[name="viewport"]');
+  if(!l.length&&document.head){var m=document.createElement('meta');m.name='viewport';m.content=want;document.head.appendChild(m);return;}
+  for(var i=0;i<l.length;i++)if(l[i].getAttribute('content')!==want)l[i].setAttribute('content',want);
+ }
+ new MutationObserver(fix).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
+ fix();
+})();
+"""
+
+    fun build(blockAds: Boolean, antiDetect: Boolean, blockPopups: Boolean, desktop: Boolean): String {
         val sb = StringBuilder()
+        sb.append(CHROME).append('\n')
+        if (desktop) sb.append(DESKTOP).append('\n')
         sb.append(CAPTURE).append('\n')
         if (blockPopups) sb.append(POPUP).append('\n')
         if (blockAds) {

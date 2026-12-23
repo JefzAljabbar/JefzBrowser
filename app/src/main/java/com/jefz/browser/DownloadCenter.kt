@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
@@ -51,6 +52,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.CRC32
+import java.util.zip.ZipFile
 
 enum class DlState { QUEUED, RUNNING, PAUSED, DONE, FAILED, CANCELED }
 
@@ -95,6 +98,7 @@ object DownloadCenter {
 
     private const val CH_PROGRESS = "dl_progress"
     private const val CH_DONE = "dl_done"
+    private const val APK_MIME = "application/vnd.android.package-archive"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<Long, Job>()
@@ -172,7 +176,7 @@ object DownloadCenter {
             return true
         }
         if (!url.startsWith("http://") && !url.startsWith("https://")) return false
-        val name = sanitize(URLUtil.guessFileName(url, contentDisposition, mime))
+        val name = sanitize(fileNameFor(url, contentDisposition, mime))
         val item = DownloadItem(idGen.incrementAndGet(), url, name, mime.orEmpty(), referer, ua)
         item.total = if (length > 0) length else -1L
         items.add(0, item)
@@ -200,19 +204,26 @@ object DownloadCenter {
 
     fun saveBytes(name: String, mime: String, bytes: ByteArray) {
         scope.launch {
+            val tmp = File(app.cacheDir, "bytes-${System.nanoTime()}.part")
+            tmp.writeBytes(bytes)
+            saveFile(name, mime, tmp)
+        }
+    }
+
+    fun saveFile(name: String, mime: String, tmp: File) {
+        scope.launch {
             val item = DownloadItem(idGen.incrementAndGet(), "local:$name", sanitize(name), mime, "", "")
-            item.total = bytes.size.toLong()
-            item.done = bytes.size.toLong()
+            item.total = tmp.length()
+            item.done = tmp.length()
             try {
-                val tmp = File(File(app.filesDir, "dl").apply { mkdirs() }, "${item.id}.part")
-                tmp.writeBytes(bytes)
+                verify(item, tmp)
                 item.savedUri = publish(item, tmp)
-                tmp.delete()
                 item.state = DlState.DONE
             } catch (e: Exception) {
                 item.state = DlState.FAILED
                 item.error = e.message ?: "Gagal menyimpan"
             }
+            tmp.delete()
             kotlinx.coroutines.withContext(Dispatchers.Main) { items.add(0, item) }
             persist()
             notifyDone(item, item.state == DlState.DONE)
@@ -265,7 +276,15 @@ object DownloadCenter {
             val shared = if (uri.scheme == "file") {
                 FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File(uri.path!!))
             } else uri
-            val mime = item.mime.ifBlank { guessMime(item.fileName) }
+            val mime = mimeFor(item)
+            if (mime == APK_MIME && !ctx.packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(ctx, "Aktifkan \"Izinkan dari sumber ini\", lalu buka lagi file-nya", Toast.LENGTH_LONG).show()
+                ctx.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            }
             val i = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(shared, mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -286,9 +305,11 @@ object DownloadCenter {
 
     // ---------------- engine ----------------
     private fun start(item: DownloadItem) {
-        jobs[item.id]?.cancel()
+        val old = jobs[item.id]
+        old?.cancel()
         item.state = DlState.QUEUED
         jobs[item.id] = scope.launch {
+            old?.join() // tunggu proses lama berhenti menulis, supaya file tidak rusak
             sem.withPermit { run(item) }
         }
     }
@@ -355,7 +376,17 @@ object DownloadCenter {
                     ticker.cancel()
                 }
             }
-            if (item.total > 0 && part.length() < item.total) throw IOException("File tidak lengkap")
+            if (item.total > 0 && part.length() != item.total) throw IOException("File tidak lengkap")
+            if (item.segs.isNotEmpty() && item.segs.sum() != item.total) throw IOException("File tidak lengkap")
+            try {
+                verify(item, part)
+            } catch (e: IOException) {
+                // file rusak: ulangi dari nol saat tombol coba lagi ditekan
+                part.delete()
+                item.segs = LongArray(0)
+                item.done = 0
+                throw e
+            }
             item.savedUri = publish(item, part)
             item.done = if (item.total > 0) item.total else part.length()
             part.delete()
@@ -366,6 +397,7 @@ object DownloadCenter {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) throw CancellationException()
             item.speed = 0
             item.state = DlState.FAILED
             item.error = e.message ?: e.javaClass.simpleName
@@ -416,6 +448,8 @@ object DownloadCenter {
     private suspend fun segmented(item: DownloadItem, part: File, cookie: String?) = coroutineScope {
         val total = item.total
         val n = connections.coerceIn(1, 16)
+        // kalau file sementara hilang / ukurannya beda, progres lama tidak boleh dipakai
+        if (!part.exists() || part.length() != total) item.segs = LongArray(0)
         if (item.segs.isEmpty()) {
             item.segSize = maxOf(1L shl 20, total / (n * 4L))
             val count = ((total + item.segSize - 1) / item.segSize).toInt()
@@ -453,6 +487,8 @@ object DownloadCenter {
                         if (r.code == 200) throw RangeUnsupported()
                         throw IOException("HTTP ${r.code}")
                     }
+                    val t = r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                    if (t != null && t != item.total) throw IOException("File di server berubah")
                     val body = r.body ?: throw IOException("Respon kosong")
                     RandomAccessFile(part, "rw").use { raf ->
                         raf.seek(from)
@@ -498,6 +534,9 @@ object DownloadCenter {
             try {
                 call.execute().use { r ->
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                    val type = r.header("Content-Type").orEmpty()
+                    val wantsHtml = item.mime.contains("html") || item.fileName.substringAfterLast('.').lowercase().contains("htm")
+                    if (type.startsWith("text/html") && !wantsHtml) throw IOException("Server mengirim halaman web, bukan file. Unduh ulang dari situsnya")
                     var append = done > 0
                     if (done > 0 && r.code != 206) {
                         done = 0
@@ -548,8 +587,51 @@ object DownloadCenter {
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 
+    private fun mimeFor(item: DownloadItem): String = when {
+        item.fileName.endsWith(".apk", true) -> APK_MIME
+        item.mime.isBlank() || item.mime == "application/octet-stream" -> guessMime(item.fileName)
+        else -> item.mime
+    }
+
+    private fun fileNameFor(url: String, cd: String?, mime: String?): String {
+        val header = cd.orEmpty()
+        val utf = Regex("filename\\*\\s*=\\s*[\\w-]+''([^;]+)", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)?.let { Uri.decode(it) }
+        val plain = Regex("filename\\s*=\\s*\"?([^\";]+)", RegexOption.IGNORE_CASE).find(header)?.groupValues?.get(1)
+        val last = Uri.parse(url).lastPathSegment?.takeIf { it.contains('.') && !it.endsWith(".php", true) }
+        val apk = mime == APK_MIME
+        var name = (utf ?: plain)?.trim()
+            ?: last?.takeIf { apk || it.endsWith(".apk", true) }
+            ?: URLUtil.guessFileName(url, cd, mime)
+        if (apk && !name.endsWith(".apk", true)) name = name.removeSuffix(".bin") + ".apk"
+        return name
+    }
+
+    /** APK diperiksa isi per isi (CRC) sebelum dinyatakan selesai. */
+    private fun verify(item: DownloadItem, file: File) {
+        val ext = item.fileName.substringAfterLast('.', "").lowercase()
+        if (ext !in setOf("apk", "apks", "xapk", "apkm")) return
+        try {
+            ZipFile(file).use { zip ->
+                val buf = ByteArray(64 * 1024)
+                for (e in zip.entries()) {
+                    val crc = CRC32()
+                    zip.getInputStream(e).use { input ->
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            crc.update(buf, 0, n)
+                        }
+                    }
+                    if (e.crc >= 0 && crc.value != e.crc) throw IOException("CRC")
+                }
+            }
+        } catch (e: Exception) {
+            throw IOException("File APK rusak, coba unduh ulang")
+        }
+    }
+
     private fun publish(item: DownloadItem, file: File): String {
-        val mime = item.mime.ifBlank { guessMime(item.fileName) }
+        val mime = mimeFor(item)
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, item.fileName)
@@ -559,7 +641,13 @@ object DownloadCenter {
             }
             val resolver = app.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw IOException("Gagal membuat file di Downloads")
-            resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 256 * 1024) } }
+            try {
+                val copied = resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 256 * 1024) } }
+                if (copied != file.length()) throw IOException("Gagal menyalin file (memori penuh?)")
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
             cv.clear()
             cv.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, cv, null, null)

@@ -1,6 +1,16 @@
 package com.jefz.browser.ui
 
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -9,10 +19,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,7 +35,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -77,7 +84,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,7 +97,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -125,7 +130,9 @@ import com.jefz.browser.DownloadCenter
 import com.jefz.browser.Screen
 import com.jefz.browser.TabState
 import com.jefz.browser.displayUrl
-import kotlin.math.roundToInt
+import com.jefz.browser.isSearchPage
+import com.jefz.browser.searchThemeJs
+import kotlinx.coroutines.delay
 
 private const val WA_URL = "https://web.whatsapp.com/"
 private const val IG_URL = "https://www.instagram.com/"
@@ -145,10 +152,7 @@ fun BrowserRoot(vm: BrowserViewModel) {
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
             when (vm.screen) {
-                Screen.BROWSER -> {
-                    BrowserMain(vm)
-                    FloatingMenu(vm)
-                }
+                Screen.BROWSER -> BrowserMain(vm)
                 Screen.TABS -> TabsScreen(vm)
                 Screen.DOWNLOADS -> DownloadsScreen(vm)
                 Screen.HISTORY -> HistoryScreen(vm)
@@ -184,7 +188,13 @@ private fun FullscreenCustom(cv: android.view.View) {
 private fun BrowserMain(vm: BrowserViewModel) {
     val c = LocalJefz.current
     val tab = vm.activeTab
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    StatusBarAutoHide(tab?.started == true && tab.barsHidden)
+    SearchTheme(vm, tab)
+    Column(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top))
+            .navigationBarsPadding().imePadding()
+    ) {
         TabStrip(vm)
         AddressBar(vm, tab)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -222,6 +232,51 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState) {
         },
         onRelease = { it.removeAllViews() }
     )
+    PullIndicator(tab.pull)
+}
+
+@Composable
+private fun PullIndicator(pull: Float) {
+    if (pull <= 0f) return
+    val c = LocalJefz.current
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.offset(y = (pull.coerceAtMost(1f) * 48f - 24f).dp).size(40.dp)
+                .shadow(6.dp, CircleShape).clip(CircleShape).background(c.surfaceHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Refresh, null, tint = if (pull >= 1f) c.accent else c.subtext, modifier = Modifier.rotate(pull * 270f))
+        }
+    }
+}
+
+@Composable
+private fun StatusBarAutoHide(hide: Boolean) {
+    val activity = LocalContext.current as ComponentActivity
+    DisposableEffect(hide) {
+        val ctrl = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        if (hide) {
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl.hide(WindowInsetsCompat.Type.statusBars())
+        }
+        onDispose { ctrl.show(WindowInsetsCompat.Type.statusBars()) }
+    }
+}
+
+/** Samakan warna halaman hasil pencarian dengan theme & accent aplikasi. */
+@Composable
+private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
+    val c = LocalJefz.current
+    val black = vm.settings.appTheme == AppTheme.BLACK
+    LaunchedEffect(tab?.id, tab?.url, tab?.reloadKey, black, c) {
+        val t = tab ?: return@LaunchedEffect
+        if (!isSearchPage(t.url)) return@LaunchedEffect
+        while (true) {
+            val hex = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
+            t.webView?.evaluateJavascript(searchThemeJs(black, hex), null)
+            delay(600)
+        }
+    }
 }
 
 // ---------------------------------------------------------------- tab strip (gaya Opera)
@@ -335,6 +390,7 @@ private fun AddressBar(vm: BrowserViewModel, tab: TabState?) {
             tab != null && tab.url.startsWith("http"),
             tint = if (marked) c.accent else null
         ) { tab?.let { vm.data.toggleBookmark(it.url, it.title) } }
+        MenuButton(vm)
     }
 }
 
@@ -424,12 +480,11 @@ private fun Tile(label: String, icon: ImageVector, onClick: () -> Unit) {
     }
 }
 
-// ---------------------------------------------------------------- floating menu
+// ---------------------------------------------------------------- menu button
 private class MenuPos(val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = if (anchorBounds.center.x > windowSize.width / 2) anchorBounds.right - popupContentSize.width else anchorBounds.left
-        val below = anchorBounds.center.y < windowSize.height / 2
-        val y = if (below) anchorBounds.bottom + gap else anchorBounds.top - popupContentSize.height - gap
+        val x = anchorBounds.right - popupContentSize.width
+        val y = anchorBounds.bottom + gap
         return IntOffset(
             x.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width)),
             y.coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height))
@@ -438,42 +493,17 @@ private class MenuPos(val gap: Int) : PopupPositionProvider {
 }
 
 @Composable
-private fun FloatingMenu(vm: BrowserViewModel) {
+private fun MenuButton(vm: BrowserViewModel) {
     val c = LocalJefz.current
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wPx = with(density) { maxWidth.toPx() }
-        val hPx = with(density) { maxHeight.toPx() }
-        val fab = with(density) { 52.dp.toPx() }
-        var x by remember { mutableFloatStateOf(wPx - fab - with(density) { 14.dp.toPx() }) }
-        var y by remember { mutableFloatStateOf(hPx * 0.70f) }
-        val maxX = maxOf(0f, wPx - fab)
-        val maxY = maxOf(0f, hPx - fab)
-        Box(
-            Modifier
-                .offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
-                .size(52.dp)
-                .shadow(8.dp, CircleShape)
-                .clip(CircleShape)
-                .drawBehind { drawCircle(c.accent) }
-                .pointerInput(maxX, maxY) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        x = (x + drag.x).coerceIn(0f, maxX)
-                        y = (y + drag.y).coerceIn(0f, maxY)
-                    }
-                }
-                .clickable { vm.menuOpen = !vm.menuOpen },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(if (vm.menuOpen) Icons.Default.Close else Icons.Default.Menu, null, tint = c.onAccent)
-            if (vm.menuOpen) {
-                Popup(
-                    popupPositionProvider = MenuPos(with(density) { 8.dp.roundToPx() }),
-                    onDismissRequest = { vm.menuOpen = false },
-                    properties = PopupProperties(focusable = true)
-                ) { MenuPanel(vm) }
-            }
+    Box {
+        NavButton(if (vm.menuOpen) Icons.Default.Close else Icons.Default.Menu, tint = c.accent) { vm.menuOpen = !vm.menuOpen }
+        if (vm.menuOpen) {
+            Popup(
+                popupPositionProvider = MenuPos(with(density) { 8.dp.roundToPx() }),
+                onDismissRequest = { vm.menuOpen = false },
+                properties = PopupProperties(focusable = true)
+            ) { MenuPanel(vm) }
         }
     }
 }
@@ -530,6 +560,10 @@ private fun MenuPanel(vm: BrowserViewModel) {
             MenuItem(Icons.Default.Bookmark, "Bookmark") { vm.go(Screen.BOOKMARKS) }
             MenuItem(Icons.Default.PushPin, if (tab?.pinned == true) "Lepas pin tab" else "Pin tab") { tab?.let { vm.togglePin(it) } }
             MenuItem(Icons.Default.Key, "Password tersimpan") { vm.go(Screen.PASSWORDS) }
+            MenuItem(Icons.Default.Public, "Buka di Chrome") {
+                vm.menuOpen = false
+                tab?.url?.takeIf { it.startsWith("http") }?.let { vm.openInChrome(it) }
+            }
             MenuItem(Icons.Default.Public, "Situs", if (sitesOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore) { sitesOpen = !sitesOpen }
             AnimatedVisibility(sitesOpen) {
                 Column(Modifier.padding(start = 24.dp)) {

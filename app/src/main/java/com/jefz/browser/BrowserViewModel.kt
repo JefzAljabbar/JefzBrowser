@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -34,6 +35,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -41,11 +43,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.URLEncoder
+
+private const val ERROR_TITLE = "Gagal memuat"
 
 enum class Screen { BROWSER, TABS, DOWNLOADS, HISTORY, BOOKMARKS, PASSWORDS, SETTINGS }
 
@@ -62,6 +69,8 @@ class TabState(val id: Long) {
     var started by mutableStateOf(false)
     var favicon by mutableStateOf<Bitmap?>(null)
     var reloadKey by mutableIntStateOf(0)
+    var pull by mutableFloatStateOf(0f)
+    var barsHidden by mutableStateOf(false)
     var parentId: Long? = null
     var popupInit = false
     var webView: WebView? = null
@@ -109,6 +118,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private var blobUntil = 0L
     private var blobName = ""
     private var blobMime = ""
+    private var blobFile: File? = null
 
     private val baseUa: String by lazy { WebSettings.getDefaultUserAgent(getApplication<Application>()) }
     private val mobileUa: String by lazy {
@@ -116,7 +126,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val desktopUa: String by lazy {
         val v = Regex("Chrome/([\\d.]+)").find(baseUa)?.groupValues?.get(1) ?: "124.0.0.0"
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v Safari/537.36"
     }
 
     init {
@@ -373,14 +383,65 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun setDesktop(tab: TabState, on: Boolean) {
         tab.desktop = on
         tab.webView?.let { wv ->
-            wv.settings.userAgentString = if (on) desktopUa else mobileUa
-            wv.reload()
+            applyIdentity(wv, on)
+            installScripts(wv, tab)
+            var url = tab.url
+            if (on) url = url.replaceFirst(Regex("^(https?://)(m|mobile)\\."), "$1www.")
+            if (url.startsWith("http")) wv.loadUrl(url) else wv.reload()
+        }
+    }
+
+    /** User-Agent + Client Hints dibuat sama seperti Chrome (bukan "Android WebView"). */
+    private fun applyIdentity(wv: WebView, desktop: Boolean) {
+        wv.settings.userAgentString = if (desktop) desktopUa else mobileUa
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+            val full = Regex("Chrome/([\\d.]+)").find(baseUa)?.groupValues?.get(1) ?: "124.0.0.0"
+            val major = full.substringBefore('.')
+            fun brand(name: String, m: String, f: String) =
+                UserAgentMetadata.BrandVersion.Builder().setBrand(name).setMajorVersion(m).setFullVersion(f).build()
+            val md = UserAgentMetadata.Builder()
+                .setBrandVersionList(listOf(brand("Chromium", major, full), brand("Google Chrome", major, full), brand("Not)A;Brand", "99", "99.0.0.0")))
+                .setFullVersion(full)
+                .setPlatform(if (desktop) "Windows" else "Android")
+                .setPlatformVersion(if (desktop) "10.0.0" else Build.VERSION.RELEASE)
+                .setArchitecture(if (desktop) "x86" else "")
+                .setModel(if (desktop) "" else Build.MODEL)
+                .setMobile(!desktop)
+                .setBitness(64)
+                .setWow64(false)
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(wv.settings, md)
+        } catch (_: Exception) {
         }
     }
 
     fun reloadOrStop(tab: TabState) {
         val wv = tab.webView ?: return
-        if (tab.loading) wv.stopLoading() else wv.reload()
+        if (tab.loading) {
+            wv.stopLoading()
+            tab.loading = false
+        } else {
+            reload(tab)
+        }
+    }
+
+    fun reload(tab: TabState) {
+        val wv = tab.webView ?: return
+        tab.loading = true
+        tab.progress = 10
+        if (wv.title == ERROR_TITLE && tab.url.startsWith("http")) wv.loadUrl(tab.url) else wv.reload()
+    }
+
+    fun openInChrome(url: String) {
+        try {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .setPackage("com.android.chrome")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            (activity ?: getApplication<Application>()).startActivity(i)
+        } catch (e: Exception) {
+            toast("Chrome tidak ditemukan")
+        }
     }
 
     // ------------------------------------------------------------ settings hooks
@@ -416,7 +477,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val wrapper = MutableContextWrapper(getApplication<Application>())
         activity?.let { wrapper.setBaseContext(it) }
         wrappers.add(wrapper)
-        val wv = WebView(wrapper)
+        val wv = JefzWebView(wrapper)
+        wv.onPull = { tab.pull = it }
+        wv.onBars = { tab.barsHidden = it }
+        wv.onRefresh = { reload(tab) }
         configure(wv, tab)
         tab.webView = wv
         if (autoLoad && tab.url.isNotBlank()) wv.loadUrl(tab.url)
@@ -439,7 +503,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private fun installScripts(wv: WebView, tab: TabState) {
         tab.scriptHandlers.forEach { runCatching { it.remove() } }
         tab.scriptHandlers = emptyList()
-        val js = PageScripts.build(settings.blockAds.value, settings.antiDetect.value, settings.blockPopups.value)
+        val js = PageScripts.build(settings.blockAds.value, settings.antiDetect.value, settings.blockPopups.value, tab.desktop)
         tab.scriptJs = js
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -465,7 +529,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = true
         s.mediaPlaybackRequiresUserGesture = true
-        s.userAgentString = if (tab.desktop) desktopUa else mobileUa
+        applyIdentity(wv, tab.desktop)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, settings.thirdPartyCookies.value)
         applyDark(wv)
 
@@ -498,8 +562,12 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             blobName = URLUtil.guessFileName(url, cd, mime)
             blobMime = mime.orEmpty()
             val js = "(function(){var x=new XMLHttpRequest();x.open('GET'," + JSONObject.quote(url) +
-                ",true);x.responseType='blob';x.onload=function(){var r=new FileReader();" +
-                "r.onloadend=function(){JzBridge.onBlob(r.result);};r.readAsDataURL(x.response);};x.send();})();"
+                ",true);x.responseType='blob';x.onerror=function(){JzBridge.onBlobFail();};" +
+                "x.onload=function(){var b=x.response,o=0,S=524288;JzBridge.onBlobStart();" +
+                "(function next(){if(o>=b.size){JzBridge.onBlobEnd(String(b.size),b.type||'');return;}" +
+                "var r=new FileReader();r.onerror=function(){JzBridge.onBlobFail();};" +
+                "r.onload=function(){var d=r.result;JzBridge.onBlobChunk(d.substring(d.indexOf(',')+1));o+=S;setTimeout(next,0);};" +
+                "r.readAsDataURL(b.slice(o,o+S));})();};x.send();})();"
             tab.webView?.evaluateJavascript(js, null)
             return
         }
@@ -526,7 +594,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private fun errorHtml(url: String, desc: String): String {
         val u = TextUtils.htmlEncode(url)
         val d = TextUtils.htmlEncode(desc)
-        return "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+        return "<html><head><title>$ERROR_TITLE</title><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
             "<body style='background:#101014;color:#eee;font-family:sans-serif;padding:32px;text-align:center'>" +
             "<h2>Tidak dapat membuka halaman</h2><p style='color:#999;word-break:break-all'>$u</p>" +
             "<p style='color:#bbb'>$d</p><p><a style='color:#8ae6ff;font-size:18px' href='$u'>Coba lagi</a></p></body></html>"
@@ -591,6 +659,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             tab.loading = true
             tab.started = true
+            tab.barsHidden = false
+            tab.pull = 0f
             if (url != null && url.startsWith("http")) {
                 tab.url = url
                 pageHost = hostOf(url)
@@ -642,6 +712,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     inner class JefzChrome(val tab: TabState) : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             tab.progress = newProgress
+            if (newProgress >= 100) tab.loading = false
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
@@ -705,7 +776,9 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            request.deny()
+            // hanya izinkan DRM (video berproteksi), sisanya tetap ditolak
+            val drm = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
+            if (drm.isEmpty()) request.deny() else request.grant(drm.toTypedArray())
         }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -732,19 +805,46 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         @JavascriptInterface
-        fun onBlob(dataUrl: String) {
+        fun onBlobStart() {
             if (SystemClock.elapsedRealtime() > blobUntil) return
-            blobUntil = 0
-            val head = dataUrl.substringBefore(',')
-            val mime = head.removePrefix("data:").substringBefore(';').ifBlank { blobMime }
-            val name = if (blobName.isBlank() || blobName.startsWith("downloadfile")) DownloadCenter.defaultName(mime.ifBlank { "application/octet-stream" }) else blobName
+            blobFile?.delete()
+            blobFile = File(getApplication<Application>().cacheDir, "blob-${System.currentTimeMillis()}.part")
+            blobUntil = SystemClock.elapsedRealtime() + 60_000
+            mainHandler.post { toast("Mengunduh…") }
+        }
+
+        @JavascriptInterface
+        fun onBlobChunk(base64: String) {
+            val f = blobFile ?: return
             try {
-                val bytes = Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
-                DownloadCenter.saveBytes(name, mime.ifBlank { "application/octet-stream" }, bytes)
-                mainHandler.post { toast("File disimpan ke Download") }
+                FileOutputStream(f, true).use { it.write(Base64.decode(base64, Base64.DEFAULT)) }
+                blobUntil = SystemClock.elapsedRealtime() + 60_000
             } catch (_: Exception) {
-                mainHandler.post { toast("Gagal menyimpan file") }
+                onBlobFail()
             }
+        }
+
+        @JavascriptInterface
+        fun onBlobEnd(size: String, type: String) {
+            val f = blobFile ?: return
+            blobFile = null
+            blobUntil = 0
+            if (f.length() != size.toLongOrNull()) {
+                f.delete()
+                mainHandler.post { toast("Gagal menyimpan file: tidak lengkap") }
+                return
+            }
+            val mime = type.ifBlank { blobMime }.ifBlank { "application/octet-stream" }
+            val name = if (blobName.isBlank() || blobName.startsWith("downloadfile")) DownloadCenter.defaultName(mime) else blobName
+            DownloadCenter.saveFile(name, mime, f)
+        }
+
+        @JavascriptInterface
+        fun onBlobFail() {
+            blobFile?.delete()
+            blobFile = null
+            blobUntil = 0
+            mainHandler.post { toast("Gagal menyimpan file") }
         }
     }
 }
