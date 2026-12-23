@@ -248,8 +248,8 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState) {
     // Halaman search di theme Liquid duduk di atas kaca tebal, sama seperti card halaman utama.
     val glass = vm.settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
     AndroidView(
-        modifier = if (glass) Modifier.fillMaxSize().padding(6.dp).liquidGlass(28.dp, thick = true)
-            .clip(RoundedCornerShape(28.dp)).background(Color(0x40000000)) else Modifier.fillMaxSize(),
+        modifier = if (glass) Modifier.fillMaxSize().padding(10.dp).liquidGlass(28.dp, thick = true)
+            .clip(RoundedCornerShape(28.dp)) else Modifier.fillMaxSize(),
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
@@ -258,6 +258,7 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState) {
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
+            wv.setBackgroundColor(if (glass) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
             wv.onResume()
             vm.tabs.forEach { if (it !== tab) it.webView?.onPause() }
         },
