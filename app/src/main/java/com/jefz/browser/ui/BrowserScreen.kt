@@ -29,13 +29,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -205,6 +210,8 @@ private fun BrowserMain(vm: BrowserViewModel) {
     val tab = vm.activeTab
     val density = LocalDensity.current
     val statusPx = statusTopPx()
+    // isi lewat di bawah navigation bar; saat keyboard terbuka tidak perlu ruang lagi
+    val navPx = if (WindowInsets.ime.getBottom(density) > 0) 0 else WindowInsets.navigationBars.getBottom(density)
     val chromePx = with(density) { 90.dp.roundToPx() } // TabBar 42 + address bar 48
     // halaman bisa naik sampai y = 0, yaitu lewat di bawah status bar
     val maxPx = statusPx + chromePx
@@ -222,16 +229,17 @@ private fun BrowserMain(vm: BrowserViewModel) {
         else -> startOff
     }.coerceIn(0f, maxPx.toFloat())
 
-    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).imePadding()) {
         // isi mulai dari y = 0; ruang untuk header ada di dalam halaman, jadi ikut ter-scroll
         val topDp = with(density) { maxPx.toDp() }
-        Box(Modifier.fillMaxSize().topGlass(c.isDark) { maxOf(maxPx - offset(), statusPx.toFloat()) }) {
+        val navDp = with(density) { navPx.toDp() }
+        Box(Modifier.fillMaxSize().topGlass(c.isDark, navPx.toFloat()) { maxOf(maxPx - offset(), statusPx.toFloat()) }) {
             if (tab == null || !tab.started) {
-                Box(Modifier.nestedScroll(startScroll)) { StartPage(vm, topDp) }
+                Box(Modifier.nestedScroll(startScroll)) { StartPage(vm, topDp, navDp) }
             } else {
                 // aplikasi web yang tidak bisa di-scroll tetap diletakkan di bawah header
-                Box(Modifier.fillMaxSize().padding(top = if (tab.padded) 0.dp else topDp)) {
-                    WebArea(vm, tab, maxPx, statusPx)
+                Box(Modifier.fillMaxSize().padding(top = if (tab.padded) 0.dp else topDp, bottom = if (tab.padded) 0.dp else navDp)) {
+                    WebArea(vm, tab, maxPx, statusPx, navPx)
                 }
             }
         }
@@ -261,7 +269,7 @@ private fun BrowserMain(vm: BrowserViewModel) {
 }
 
 @Composable
-private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx: Int) {
+private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx: Int, navPx: Int) {
     @Suppress("UNUSED_VARIABLE")
     val key = tab.reloadKey
     // Theme Liquid: WebView halaman search tembus; card kaca per kotak dibuat di WebTheme.
@@ -285,9 +293,9 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
         onRelease = { it.removeAllViews() }
     )
     val dark = LocalJefz.current.isDark
-    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx, dark) {
+    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx, navPx, dark) {
         while (true) {
-            tab.webView?.let { if (it.width > 0) it.evaluateJavascript(insetJs(headerPx, statusPx, it.width, dark), null) }
+            tab.webView?.let { if (it.width > 0) it.evaluateJavascript(insetJs(headerPx, statusPx, navPx, it.width, dark), null) }
             delay(250)
         }
     }
@@ -494,7 +502,7 @@ private fun UrlField(vm: BrowserViewModel, tab: TabState?) {
 
 // ---------------------------------------------------------------- start page
 @Composable
-private fun StartPage(vm: BrowserViewModel, top: Dp) {
+private fun StartPage(vm: BrowserViewModel, top: Dp, bottom: Dp) {
     val c = LocalJefz.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -530,6 +538,7 @@ private fun StartPage(vm: BrowserViewModel, top: Dp) {
                 Spacer(Modifier.height(10.dp))
             }
         }
+        Spacer(Modifier.height(bottom))
     }
 }
 

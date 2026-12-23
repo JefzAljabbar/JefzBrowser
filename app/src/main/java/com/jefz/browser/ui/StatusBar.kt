@@ -41,21 +41,29 @@ fun followScroll(max: Float, get: () -> Float, set: (Float) -> Unit) = object : 
  * Kaca gelap di bagian atas: isi yang lewat diburamkan dan dibiaskan, tepi bawahnya memudar.
  * [bottom] = batas bawah header yang sedang terlihat (px).
  */
-fun Modifier.topGlass(dark: Boolean, bottom: () -> Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 33) glass(dark, false, bottom) else shade(dark, false, bottom)
+fun Modifier.topGlass(dark: Boolean, nav: Float = 0f, bottom: () -> Float): Modifier =
+    if (Build.VERSION.SDK_INT >= 33) glass(dark, false, nav, bottom) else shade(dark, false, nav, bottom)
 
 /** TabBar & address bar yang lewat di bawah status bar diberi kaca yang sama dengan halaman. */
 fun Modifier.statusGlass(dark: Boolean, status: Float): Modifier =
-    if (Build.VERSION.SDK_INT >= 33) glass(dark, true) { status } else shade(dark, true) { status }
+    if (Build.VERSION.SDK_INT >= 33) glass(dark, true, 0f) { status } else shade(dark, true, 0f) { status }
 
 /** Android < 13: tanpa shader, cukup gradasi gelap. */
-private fun Modifier.shade(dark: Boolean, atop: Boolean, bottom: () -> Float): Modifier = graphicsLayer {
+private fun Modifier.shade(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = graphicsLayer {
     // lapisan terpisah supaya SrcAtop hanya mewarnai isi header, bukan halaman di belakangnya
     if (atop) compositingStrategy = CompositingStrategy.Offscreen
 }.drawWithContent {
     drawContent()
     val b = bottom()
     if (!atop) Liquid.topBar = b
+    if (nav > 0f) {
+        val low = if (dark) Color.Black else Color.White
+        val start = size.height - nav - 10.dp.toPx()
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, low.copy(alpha = 0.6f)), startY = start, endY = size.height),
+            topLeft = Offset(0f, start), size = Size(size.width, size.height - start)
+        )
+    }
     if (b <= 0f) return@drawWithContent
     val end = if (atop) b else b + 18.dp.toPx()
     val tone = if (dark) Color.Black else Color.White
@@ -70,16 +78,18 @@ private fun Modifier.shade(dark: Boolean, atop: Boolean, bottom: () -> Float): M
 }
 
 @RequiresApi(33)
-private fun Modifier.glass(dark: Boolean, atop: Boolean, bottom: () -> Float): Modifier = composed {
+private fun Modifier.glass(dark: Boolean, atop: Boolean, nav: Float, bottom: () -> Float): Modifier = composed {
     // kalau shader ditolak perangkat, pakai gradasi biasa (tidak crash)
     val shader = remember { runCatching { RuntimeShader(GLASS) }.getOrNull() }
-    if (shader == null) Modifier.shade(dark, atop, bottom) else Modifier.graphicsLayer {
+    if (shader == null) Modifier.shade(dark, atop, nav, bottom) else Modifier.graphicsLayer {
         val b = bottom()
         if (!atop) Liquid.topBar = b
         shader.setFloatUniform("bar", b)
         shader.setFloatUniform("tail", if (atop) 0f else 18f)
         shader.setFloatUniform("atop", if (atop) 1f else 0f)
         shader.setFloatUniform("width", size.width)
+        shader.setFloatUniform("height", size.height)
+        shader.setFloatUniform("nav", nav)
         shader.setFloatUniform("dp", density)
         shader.setFloatUniform("tone", if (dark) 0f else 1f)
         renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
@@ -90,13 +100,15 @@ private const val GLASS = """
 uniform shader content;
 uniform float bar;
 uniform float width;
+uniform float height;
+uniform float nav;
 uniform float dp;
 uniform float tone;
 uniform float tail;
 uniform float atop;
 
 half4 at(float2 p) {
-  return content.eval(float2(clamp(p.x, 0.5, width - 0.5), max(p.y, 0.5)));
+  return content.eval(float2(clamp(p.x, 0.5, width - 0.5), clamp(p.y, 0.5, height - 0.5)));
 }
 
 half4 soft(float2 p) {
@@ -113,9 +125,12 @@ half4 soft(float2 p) {
 half4 main(float2 p) {
   float full = bar - 8.0 * dp;
   float end = bar + tail * dp;
-  if (bar <= 0.0 || p.y >= end) return content.eval(p);
+  float top = (bar > 0.0 && p.y < end) ? 1.0 - smoothstep(full, end, p.y) : 0.0;
+  float low = nav > 0.0 ? smoothstep(height - nav - 10.0 * dp, height - nav + 6.0 * dp, p.y) : 0.0;
+  float k = max(top, low);
+  if (k <= 0.0) return content.eval(p);
 
-  float e = 1.0 - clamp(abs(p.y - full) / (34.0 * dp), 0.0, 1.0);
+  float e = top > 0.0 ? 1.0 - clamp(abs(p.y - full) / (34.0 * dp), 0.0, 1.0) : 0.0;
   float2 off = float2((0.5 - p.x / width) * 20.0, -11.0) * e * e * dp;
 
   half4 red = soft(p + off * 1.2);
@@ -128,7 +143,6 @@ half4 main(float2 p) {
   half4 veil = half4(t, t, t, 1.0) * 0.42 * mix(half(1.0), col.a, half(atop));
   col = veil + col * (1.0 - veil.a);
 
-  float k = 1.0 - smoothstep(full, end, p.y);
   return mix(content.eval(p), col, half(k));
 }
 """

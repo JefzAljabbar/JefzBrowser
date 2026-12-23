@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
@@ -98,6 +103,10 @@ import com.jefz.browser.TabState
 import com.jefz.browser.displayUrl
 import com.jefz.browser.formatSize
 
+/** Ruang di akhir daftar supaya item terakhir tidak tertutup navigation bar. */
+@Composable
+private fun navSpace(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
 @Composable
 fun ScreenScaffold(
     title: String,
@@ -112,14 +121,13 @@ fun ScreenScaffold(
     val maxPx = statusPx + barPx
     var off by remember { mutableFloatStateOf(0f) }
     val scroll = remember(maxPx) { followScroll(maxPx.toFloat(), { off }) { off = it } }
-    Box(Modifier.fillMaxSize().background(c.bg).navigationBarsPadding().nestedScroll(scroll)) {
+    Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).nestedScroll(scroll)) {
         val topDp = with(density) { maxPx.toDp() }
-        Column(Modifier.fillMaxSize().topGlass(c.isDark) { maxPx - off }) { content(topDp) }
+        Column(Modifier.fillMaxSize().topGlass(c.isDark, WindowInsets.navigationBars.getBottom(density).toFloat()) { maxOf(maxPx - off, statusPx.toFloat()) }) { content(topDp) }
         Box(
-            Modifier.fillMaxWidth().padding(top = with(density) { statusPx.toDp() })
-                .height(with(density) { barPx.toDp() }).clipToBounds()
+            Modifier.fillMaxWidth().height(topDp).clipToBounds().statusGlass(c.isDark, statusPx.toFloat())
         ) {
-            Column(Modifier.offset { IntOffset(0, -off.roundToInt().coerceIn(0, barPx)) }) {
+            Column(Modifier.offset { IntOffset(0, statusPx - off.roundToInt().coerceIn(0, maxPx)) }) {
                 Row(Modifier.fillMaxWidth().background(c.bg).height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = c.text)
@@ -186,7 +194,7 @@ fun TabsScreen(vm: BrowserViewModel) {
         }
         Button(
             onClick = { vm.newTab() },
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp).padding(bottom = navSpace()),
             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)
         ) {
             Icon(Icons.Default.Add, null)
@@ -260,7 +268,7 @@ fun DownloadsScreen(vm: BrowserViewModel) {
         if (DownloadCenter.items.isEmpty()) {
             EmptyHint("Belum ada unduhan")
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp + navSpace()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(DownloadCenter.items, key = { it.id }) { d -> DownloadRow(d, ctx) }
             }
         }
@@ -329,7 +337,7 @@ fun HistoryScreen(vm: BrowserViewModel) {
         TopIcon(Icons.Default.DeleteSweep) { vm.data.clearHistory() }
     }) { top ->
         val list = vm.data.history.filter { q.isBlank() || it.title.contains(q, true) || it.url.contains(q, true) }.take(300)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp + navSpace()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "cari") { SearchBox(q) { q = it } }
             if (list.isEmpty()) {
                 item(key = "kosong") { Text("Riwayat kosong", color = c.subtext, modifier = Modifier.padding(16.dp)) }
@@ -375,7 +383,7 @@ fun BookmarksScreen(vm: BrowserViewModel) {
         if (vm.data.bookmarks.isEmpty()) {
             EmptyHint("Belum ada bookmark.\nTekan ikon bintang di address bar.")
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp + navSpace()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.data.bookmarks.toList(), key = { it.url }) { b ->
                     Row(
                         Modifier.fillMaxWidth().jefzCard(22.dp, solid = Color.Transparent).clickable { vm.openInActive(b.url) }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
@@ -401,7 +409,7 @@ fun PasswordsScreen(vm: BrowserViewModel) {
         if (vm.data.credentials.isEmpty()) {
             EmptyHint("Belum ada kata sandi tersimpan")
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp + navSpace()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.data.credentials.toList(), key = { it.host + it.user }) { cr -> CredentialRow(vm, cr) }
             }
         }
@@ -496,7 +504,7 @@ fun SettingsScreen(vm: BrowserViewModel) {
                 OutlinedButton(onClick = { vm.clearCache() }) { Text("Cache", color = c.text) }
                 OutlinedButton(onClick = { vm.clearCookies() }) { Text("Cookie", color = c.text) }
             }
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(32.dp + navSpace()))
         }
     }
 }
