@@ -76,7 +76,7 @@ precision highp float;
 precision mediump float;
 #endif
 const float DIM=0.58;
-uniform vec2 res; uniform float time, hue; uniform vec4 box[24]; uniform float rad[24]; uniform int count; uniform float bar, stat; uniform vec2 org; uniform float zm;
+uniform vec2 res; uniform float time, hue; uniform vec4 box[24]; uniform float rad[24]; uniform int count; uniform float bar, stat;
 vec3 pal(float s, float v){ vec3 k=clamp(abs(mod(hue/60.+vec3(0,4,2),6.)-3.)-1.,0.,1.); return v*mix(vec3(1),k,s); }
 vec3 wave(vec2 p){
   vec2 q=p/300.;
@@ -88,7 +88,6 @@ vec3 wave(vec2 p){
 }
 void main(){
   vec2 p=gl_FragCoord.xy*1.25; p.y=res.y-p.y;
-  p=p*(1.+zm)+org;
   vec2 off=vec2(0); float inside=0., edge=0., light=0., shade=0., keep=0.;
   for(int i=0;i<24;i++){
     if(i>=count) break;

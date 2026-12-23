@@ -110,7 +110,7 @@ var done=new WeakSet();
 function once(e){if(!done.has(e)){done.add(e);paint(e);}}
 function scan(n){if(n.nodeType!==1)return;once(n);var l=n.getElementsByTagName('*');for(var i=0;i<l.length;i++)once(l[i]);}
 // tandai tiap kotak hasil; pembungkus yang terlalu tinggi dipecah lagi
-function kids(e){return [].filter.call(e.children,function(k){return k.offsetHeight>44&&k.className!=='jz-cv';});}
+function kids(e){return [].filter.call(e.children,function(k){return k.offsetHeight>44;});}
 function mark(e,depth){
  kids(e).forEach(function(k){
   var c=kids(k);
@@ -212,7 +212,7 @@ function paint(e){
  if(/^(IMG|VIDEO|CANVAS|IFRAME|SCRIPT|STYLE|PICTURE)$/.test(e.tagName)||/svg/.test(e.namespaceURI)||e.hasAttribute('data-jz-p'))return;
  e.setAttribute('data-jz-p','');
  var s=getComputedStyle(e),bg=rgb(s.backgroundColor),fg=rgb(s.color),gi=s.backgroundImage,solid=!!bg&&bg.a>0.5,keep=false;
- if(gi!=='none'){
+ if(gi!=='none'&&!e.__jzOn){
   var g=gi.indexOf('url(')<0&&gi.match(/rgba?\([^)]*\)/g);
   if(g&&g.every(function(v){return neutral(rgb(v));}))set(e,'background-image','none');else keep=true;
  }
