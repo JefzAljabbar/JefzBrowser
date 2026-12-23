@@ -71,7 +71,8 @@ class TabState(val id: Long) {
     var favicon by mutableStateOf<Bitmap?>(null)
     var reloadKey by mutableIntStateOf(0)
     var pull by mutableFloatStateOf(0f)
-    var barsHidden by mutableStateOf(false)
+    var header by mutableFloatStateOf(0f)
+    var headerMoving by mutableStateOf(false)
     var bleed by mutableStateOf(false)
     var fabAdd by mutableStateOf(false)
     var reloadedAt = 0L
@@ -486,7 +487,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         wrappers.add(wrapper)
         val wv = JefzWebView(wrapper)
         wv.onPull = { tab.pull = it }
-        wv.onBars = { tab.barsHidden = it }
+        wv.getHeader = { tab.header }
+        wv.setHeader = { v, moving -> tab.header = v; tab.headerMoving = moving }
         wv.onRefresh = { reload(tab) }
         configure(wv, tab)
         tab.webView = wv
@@ -666,7 +668,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             tab.loading = true
             tab.started = true
-            tab.barsHidden = false
+            tab.header = 0f
+            tab.headerMoving = false
             tab.bleed = false
             tab.fabAdd = false
             tab.pull = 0f
@@ -810,11 +813,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         @JavascriptInterface
         fun onTouchTop(canPull: Boolean) {
             (tab.webView as? JefzWebView)?.domCanPull = canPull
-        }
-
-        @JavascriptInterface
-        fun onBars(hide: Boolean) {
-            mainHandler.post { tab.barsHidden = hide }
         }
 
         @JavascriptInterface

@@ -2,7 +2,9 @@ package com.jefz.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.animation.ValueAnimator
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.WebView
 import kotlin.math.abs
 
@@ -10,7 +12,10 @@ import kotlin.math.abs
 class JefzWebView(context: Context) : WebView(context) {
     var onPull: (Float) -> Unit = {}
     var onRefresh: () -> Unit = {}
-    var onBars: (Boolean) -> Unit = {}
+    /** Address bar: geseran sekarang (0 = tampil penuh), tinggi maksimum, dan penyimpannya. */
+    var headerMax = 48f * context.resources.displayMetrics.density
+    var getHeader: () -> Float = { 0f }
+    var setHeader: (Float, Boolean) -> Unit = { _, _ -> }
 
     /** Dilaporkan halaman: apakah semua kotak scroll di bawah jari sudah mentok atas. */
     @Volatile
@@ -19,57 +24,88 @@ class JefzWebView(context: Context) : WebView(context) {
     private val dp = context.resources.displayMetrics.density
     private var startX = 0f
     private var startY = 0f
+    private var viewTop = 0f
     private var atTop = false
     private var overTop = false
     private var pull = 0f
     private var lastY = 0f
-    private var acc = 0f
-    private var lastToggle = 0L
-
-    // Arah diambil dari gerak JARI, bukan posisi scroll, jadi perubahan ukuran WebView
-    // tidak bisa memicu show/hide balik (sumber getar).
-    private fun trackBars(y: Float) {
-        val d = lastY - y
-        lastY = y
-        acc = if ((d > 0) == (acc > 0)) acc + d else d
-        val now = android.os.SystemClock.uptimeMillis()
-        if (abs(acc) < 32 * dp || now - lastToggle < 300) return
-        onBars(acc > 0)
-        acc = 0f
-        lastToggle = now
-    }
+    private var consumed = 0f
+    private var drag = false
+    private var snap: ValueAnimator? = null
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val y = event.rawY
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                snap?.cancel()
                 startX = event.rawX
-                startY = event.rawY
-                lastY = event.rawY
-                acc = 0f
+                startY = y
+                viewTop = y - event.y
+                consumed = 0f
+                drag = false
                 atTop = scrollY == 0
                 overTop = false
                 domCanPull = null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 atTop = false
+                drag = false
                 setPull(0f)
             }
-            MotionEvent.ACTION_MOVE -> {
-              if (event.pointerCount == 1 && abs(event.rawY - startY) > abs(event.rawX - startX)) trackBars(event.rawY)
-              if (atTop && (domCanPull ?: overTop)) {
-                val dy = event.rawY - startY
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
+                val dy = y - startY
                 val dx = abs(event.rawX - startX)
-                setPull(if (dy > dx) (dy / (140 * dp)).coerceAtMost(1.2f) else 0f)
-              }
+                // mulai menggeser setelah halaman sendiri sudah menganggapnya scroll (bukan tap)
+                if (!drag && abs(dy) > slop * 2 && abs(dy) > dx) {
+                    drag = true
+                    lastY = y
+                }
+                if (drag) {
+                    val old = getHeader()
+                    val new = (old + lastY - y).coerceIn(0f, headerMax)
+                    lastY = y
+                    if (new != old) {
+                        consumed += new - old
+                        setHeader(new, true)
+                    }
+                }
+                val pullY = dy + consumed
+                if (atTop && (domCanPull ?: overTop)) setPull(if (pullY > dx) (pullY / (140 * dp)).coerceAtMost(1.2f) else 0f)
             }
             MotionEvent.ACTION_UP -> {
                 if (pull >= 1f) onRefresh()
                 setPull(0f)
+                settle()
             }
-            MotionEvent.ACTION_CANCEL -> setPull(0f)
+            MotionEvent.ACTION_CANCEL -> {
+                setPull(0f)
+                settle()
+            }
         }
-        return super.onTouchEvent(event)
+        // Koordinat dihitung dari layar, dikurangi jarak yang dipakai address bar:
+        // halaman tidak ikut loncat walau WebView-nya sedang bergeser.
+        val ev = MotionEvent.obtain(event)
+        ev.offsetLocation(0f, y - viewTop + consumed - event.y)
+        val handled = super.onTouchEvent(ev)
+        ev.recycle()
+        return handled
+    }
+
+    /** Jari diangkat di tengah jalan: rapikan halus ke tampil atau sembunyi. */
+    private fun settle() {
+        val from = getHeader()
+        val to = if (from < headerMax / 2) 0f else headerMax
+        snap = ValueAnimator.ofFloat(from, to).apply {
+            duration = 160
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                setHeader(v, v != to)
+            }
+            start()
+        }
+        if (from == to) setHeader(to, false)
     }
 
     private fun setPull(v: Float) {

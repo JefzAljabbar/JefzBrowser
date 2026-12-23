@@ -100,6 +100,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
@@ -210,13 +213,23 @@ private fun BrowserMain(vm: BrowserViewModel) {
     val headerPx = with(density) { 48.dp.roundToPx() }
     val fullPx = statusPx + tabsPx + headerPx
     val web = tab != null && tab.started
-    val hidden = web && tab!!.barsHidden && !vm.menuOpen
 
     SearchTheme(vm, tab)
 
-    val top = with(density) { (if (hidden) statusPx + tabsPx else fullPx).toDp() }
+    val top = with(density) { (statusPx + tabsPx).toDp() }
+    val headerDp = with(density) { headerPx.toDp() }
+    // dibaca saat layout saja, jadi tidak recompose tiap frame
+    fun offset() = if (web && !vm.menuOpen) tab!!.header.coerceIn(0f, headerPx.toFloat()) else 0f
+    SideEffect { (tab?.webView as? JefzWebView)?.headerMax = headerPx.toFloat() }
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-        Box(Modifier.fillMaxSize().padding(top = top)) {
+        Box(Modifier.fillMaxSize().padding(top = top).layout { m, cons ->
+            val off = offset()
+            val moving = web && tab!!.headerMoving
+            // tinggi WebView hanya berubah saat mulai/selesai geser; selama geser cukup dipindah
+            val cut = if (!moving && off == 0f) headerPx else 0
+            val p = m.measure(cons.copy(minHeight = cons.maxHeight - cut, maxHeight = cons.maxHeight - cut))
+            layout(cons.maxWidth, cons.maxHeight) { p.place(0, headerPx - off.roundToInt()) }
+        }) {
             if (tab == null || !tab.started) StartPage(vm) else WebArea(vm, tab)
         }
         Column(Modifier.fillMaxWidth()) {
@@ -224,8 +237,8 @@ private fun BrowserMain(vm: BrowserViewModel) {
                 Spacer(Modifier.height(with(density) { statusPx.toDp() }))
                 TabStrip(vm)
             }
-            if (!hidden) {
-                Column(Modifier.fillMaxWidth().background(c.bg)) {
+            Box(Modifier.fillMaxWidth().height(headerDp).clipToBounds()) {
+                Column(Modifier.fillMaxWidth().offset { IntOffset(0, -offset().roundToInt()) }.background(c.bg)) {
                     AddressBar(vm, tab)
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
                         if (tab != null && tab.loading) {
