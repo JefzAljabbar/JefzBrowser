@@ -17,7 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.mutableFloatStateOf
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -100,16 +107,33 @@ fun ScreenScaffold(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = LocalJefz.current
-    Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = c.text)
+    val density = LocalDensity.current
+    val statusPx = statusTopPx()
+    val barPx = with(density) { 57.dp.roundToPx() }
+    val maxPx = statusPx + barPx
+    var off by remember { mutableFloatStateOf(0f) }
+    val scroll = remember(maxPx) { hideOnScroll(maxPx.toFloat(), { off }) { off = it } }
+    Box(Modifier.fillMaxSize().background(c.bg).navigationBarsPadding().nestedScroll(scroll)) {
+        Column(Modifier.fillMaxSize().layout { m, cons ->
+            val y = maxPx - off.roundToInt().coerceIn(0, maxPx)
+            val p = m.measure(cons.copy(minHeight = cons.maxHeight - y, maxHeight = cons.maxHeight - y))
+            layout(cons.maxWidth, cons.maxHeight) { p.place(0, y) }
+        }) { content() }
+        Box(
+            Modifier.fillMaxWidth().padding(top = with(density) { statusPx.toDp() })
+                .height(with(density) { barPx.toDp() }).clipToBounds()
+        ) {
+            Column(Modifier.offset { IntOffset(0, -off.roundToInt().coerceIn(0, barPx)) }) {
+                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = c.text)
+                    }
+                    Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1)
+                    actions()
+                }
+                HorizontalDivider(color = c.outline)
             }
-            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1)
-            actions()
         }
-        HorizontalDivider(color = c.outline)
-        content()
     }
 }
 
@@ -180,7 +204,7 @@ fun TabsScreen(vm: BrowserViewModel) {
 @Composable
 private fun TabCard(vm: BrowserViewModel, t: TabState, selectMode: Boolean, isSelected: Boolean, onToggle: () -> Unit) {
     val c = LocalJefz.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(24.dp)
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         if (v != SwipeToDismissBoxValue.Settled) {
             vm.closeTabs(listOf(t.id))
@@ -192,14 +216,17 @@ private fun TabCard(vm: BrowserViewModel, t: TabState, selectMode: Boolean, isSe
         enableDismissFromStartToEnd = !selectMode,
         enableDismissFromEndToStart = !selectMode,
         backgroundContent = {
-            Box(Modifier.fillMaxSize().clip(shape).background(Color(0xFFB3261E)).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
-                Icon(Icons.Default.Delete, null, tint = Color.White)
+            // card kaca tembus pandang: latar merah hanya ada saat digeser
+            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(Modifier.fillMaxSize().clip(shape).background(Color(0xB3B3261E)).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                    Icon(Icons.Default.Delete, null, tint = Color.White)
+                }
             }
         }
     ) {
         val active = t.id == vm.activeId
         Row(
-            Modifier.fillMaxWidth().clip(shape).background(c.surfaceHigh)
+            Modifier.fillMaxWidth().jefzCard(24.dp)
                 .then(if (active) Modifier.border(2.dp, c.accent, shape) else Modifier)
                 .clickable { if (selectMode) onToggle() else vm.selectTab(t.id) }
                 .padding(12.dp),
@@ -249,7 +276,7 @@ fun DownloadsScreen(vm: BrowserViewModel) {
 private fun DownloadRow(d: DownloadItem, ctx: android.content.Context) {
     val c = LocalJefz.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceHigh)
+        Modifier.fillMaxWidth().jefzCard(24.dp)
             .clickable { DownloadCenter.open(ctx, d) }
             .padding(12.dp)
     ) {
@@ -306,23 +333,23 @@ fun HistoryScreen(vm: BrowserViewModel) {
     ScreenScaffold("History", { vm.screen = Screen.BROWSER }, actions = {
         TopIcon(Icons.Default.DeleteSweep) { vm.data.clearHistory() }
     }) {
-        SearchBox(q) { q = it }
         val list = vm.data.history.filter { q.isBlank() || it.title.contains(q, true) || it.url.contains(q, true) }.take(300)
-        if (list.isEmpty()) {
-            EmptyHint("Riwayat kosong")
-        } else {
-            LazyColumn(Modifier.weight(1f)) {
-                items(list, key = { it.url + it.time }) { h ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.openInActive(h.url) }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(h.title, color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(displayUrl(h.url), color = c.subtext, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        TopIcon(Icons.Default.Close) { vm.data.removeHistory(h) }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "cari") { SearchBox(q) { q = it } }
+            if (list.isEmpty()) {
+                item(key = "kosong") { Text("Riwayat kosong", color = c.subtext, modifier = Modifier.padding(16.dp)) }
+            }
+            items(list, key = { it.url + it.time }) { h ->
+                Row(
+                    Modifier.fillMaxWidth().jefzCard(22.dp, solid = Color.Transparent).clickable { vm.openInActive(h.url) }
+                        .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(h.title, color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(displayUrl(h.url), color = c.subtext, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    TopIcon(Icons.Default.Close) { vm.data.removeHistory(h) }
                 }
             }
         }
@@ -333,7 +360,7 @@ fun HistoryScreen(vm: BrowserViewModel) {
 private fun SearchBox(value: String, onChange: (String) -> Unit) {
     val c = LocalJefz.current
     Box(
-        Modifier.fillMaxWidth().padding(12.dp).height(40.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().height(44.dp).jefzCard(22.dp, solid = c.surface).padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         if (value.isEmpty()) Text("Cari…", color = c.subtext, fontSize = 14.sp)
@@ -353,10 +380,10 @@ fun BookmarksScreen(vm: BrowserViewModel) {
         if (vm.data.bookmarks.isEmpty()) {
             EmptyHint("Belum ada bookmark.\nTekan ikon bintang di address bar.")
         } else {
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.data.bookmarks.toList(), key = { it.url }) { b ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { vm.openInActive(b.url) }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                        Modifier.fillMaxWidth().jefzCard(22.dp, solid = Color.Transparent).clickable { vm.openInActive(b.url) }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -391,7 +418,7 @@ private fun CredentialRow(vm: BrowserViewModel, cr: Credential) {
     val c = LocalJefz.current
     val clip = LocalClipboardManager.current
     var show by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceHigh).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().jefzCard(24.dp).padding(14.dp)) {
         Text(cr.host, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(cr.user.ifBlank { "(tanpa nama pengguna)" }, color = c.subtext, fontSize = 13.sp)
         Text(if (show) cr.pass else "••••••••••", color = c.text, fontSize = 14.sp)

@@ -18,7 +18,7 @@ fun searchThemeJs(black: Boolean, glass: Boolean, accent: String): String =
 private const val SEARCH_JS = """
 var root=document.documentElement;if(!root||!document.body)return;
 root.style.setProperty('--jz-a',accent);
-if(window.__jzT){if(window.__jzT.black!==black||window.__jzT.glass!==glass)location.reload();return;}
+if(window.__jzT){if(window.__jzT.black!==black||window.__jzT.glass!==glass)location.reload();else if(window.__jzSend)window.__jzSend();return;}
 window.__jzT={black:black,glass:glass};
 var TITLE='a h3,a h2,h3 a,h2 a,a [role=heading],.snippet a .title';
 var SITE='cite,cite *,.b_attribution,.b_attribution *,.tptt,[data-testid=result-extras-url-link],[data-testid=result-extras-url-link] *,.snippet-url,.snippet-url *,.site-name,.netloc,.VuuXrf,.VuuXrf *,.tjvcx,.tjvcx *,.qLRx3b,.qLRx3b *,.ob9lvb,.ob9lvb *,.b_tpcn,.b_tpcn *,.result__url';
@@ -31,7 +31,8 @@ css+=TITLE.split(',').map(function(q){return q+','+q+' *';}).join(',')+'{color:'
 if(black&&!glass)css+='html,body{background:#000!important;color-scheme:dark}';
 if(glass){
  css+='html,body,body *,body *::before,body *::after{background-color:transparent!important}html,body{background:transparent!important}';
- css+='body [data-jz-card]{background-image:linear-gradient(135deg,rgba(255,255,255,.12),rgba(0,0,0,.66) 30%,rgba(0,0,0,.60) 75%,rgba(255,255,255,.08))!important;border:1px solid rgba(255,255,255,.14)!important;border-top-color:rgba(255,255,255,.42)!important;border-bottom-color:rgba(255,255,255,.22)!important;border-radius:28px!important;box-shadow:inset 0 0 18px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.4)!important;margin:8px 6px!important;overflow:hidden!important;box-sizing:border-box!important}';
+ css+='body [data-jz-card]{background-image:none!important;border:1px solid rgba(255,255,255,.08)!important;border-top-color:rgba(255,255,255,.42)!important;border-bottom-color:rgba(255,255,255,.20)!important;border-radius:28px!important;box-shadow:none!important;margin:8px 6px!important;overflow:hidden!important;box-sizing:border-box!important}';
+ css+='body [data-jz-form] *::before,body [data-jz-form] *::after{background-image:none!important;box-shadow:none!important}';
  css+='body [data-jz-bar]{background-color:rgba(0,0,0,.5)!important;border:1px solid rgba(255,255,255,.14)!important;border-top-color:rgba(255,255,255,.42)!important;border-bottom-color:rgba(255,255,255,.22)!important;border-radius:23px!important;box-shadow:inset 0 0 12px rgba(255,255,255,.07)!important;box-sizing:border-box!important}';
  css+='body [data-jz-tab]{display:flex!important;align-items:center!important;justify-content:center!important;height:38px!important;box-sizing:border-box!important;margin:0 2px 0 0!important;padding:0 12px!important;background-color:rgba(255,255,255,.07)!important;border-radius:10px 10px 0 0!important;border-top:2px solid transparent!important;white-space:nowrap}';
  css+='body [data-jz-tab] *{border-color:transparent!important;margin-top:0!important;margin-bottom:0!important}';
@@ -81,6 +82,11 @@ function bars(){
  [].forEach.call(document.querySelectorAll('input[name=q],textarea[name=q]'),function(i){
   var e=i;while(e.parentElement&&e.parentElement!==document.body&&e.parentElement.offsetHeight<=60)e=e.parentElement;
   if(e!==i)e.setAttribute('data-jz-bar','');
+  // efek pudar putih di ujung kolom search: buang semua gradient di dalam form
+  var f=i.closest('form')||e;f.setAttribute('data-jz-form','');
+  [f].concat([].slice.call(f.querySelectorAll('*'))).forEach(function(x){
+   if(getComputedStyle(x).backgroundImage.indexOf('gradient')>=0)set(x,'background-image','none');
+  });
  });
  [].forEach.call(document.querySelectorAll('a,button,[role=button]'),function(e){
   var h=e.offsetHeight;if(h<28||h>60||e.offsetWidth<64||e.closest('[data-jz-bar],[data-jz-tab]'))return;
@@ -102,34 +108,25 @@ function all(){
  scan(document.body);
  if(glass){tabs();bars();}
  if(glass)[].forEach.call(document.querySelectorAll('#rso,#b_results,#results,[data-testid=mainline]'),function(r){mark(r,0);});
+ send();
 }
+// kirim posisi card ke aplikasi supaya dibiaskan shader yang sama dengan card Jefz
+var sent='';
+function send(){
+ if(!glass||!window.JzBridge||!JzBridge.onCards)return;
+ var l=[];
+ [].forEach.call(document.querySelectorAll('[data-jz-card]'),function(e){
+  var r=e.getBoundingClientRect();
+  if(r.width>40&&r.height>40&&l.length<60)l.push([r.left+scrollX,r.top+scrollY,r.width,r.height].map(Math.round).join(','));
+ });
+ var v=innerWidth+'|'+l.join(';');
+ if(v!==sent){sent=v;JzBridge.onCards(v);}
+}
+window.__jzSend=send;
 var timer=0;
 function later(){if(!timer)timer=setTimeout(function(){timer=0;all();},250);}
 all();
 [600,1500,3000].forEach(function(t){setTimeout(all,t);});
 window.addEventListener('load',later);
 new MutationObserver(later).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
-"""
-
-fun statusLensJs(on: Boolean, heightPx: Int, widthPx: Int, rgb: Int): String =
-    "(function(on,px,vw,c){" + LENS_JS + "})($on,$heightPx,$widthPx,'#%06X');".format(rgb)
-
-private const val LENS_JS = """
-var d=document,old=d.getElementById('__jzLens');
-if(!on){if(old)old.remove();return;}
-if(!d.body||!vw)return;
-var h=Math.ceil(px*window.innerWidth/vw),NS='http://www.w3.org/2000/svg';
-if(old)old.remove();
-var box=d.createElement('div');box.id='__jzLens';
-box.style.cssText='position:fixed;left:0;top:0;right:0;height:'+h+'px;z-index:2147483647;pointer-events:none';
-function el(p,n,at){var e=d.createElementNS(NS,n);for(var k in at)e.setAttribute(k,at[k]);p.appendChild(e);return e;}
-var svg=el(box,'svg',{width:0,height:0});
-var f=el(svg,'filter',{id:'__jzF',x:'0',y:'0',width:'100%',height:'100%','color-interpolation-filters':'sRGB'});
-el(f,'feTurbulence',{type:'fractalNoise',baseFrequency:'0.008 0.045',numOctaves:'1',seed:'7',result:'n'});
-el(f,'feDisplacementMap',{'in':'SourceGraphic',in2:'n',scale:'34',xChannelSelector:'R',yChannelSelector:'G'});
-var g=d.createElement('div');
-g.style.cssText='position:absolute;left:0;top:0;right:0;bottom:0;border-bottom:1px solid rgba(255,255,255,.22);box-shadow:inset 0 -2px 3px rgba(255,255,255,.14);background:'+c+'59';
-g.style.backdropFilter='blur(7px) saturate(150%)';
-g.style.backdropFilter='url(#__jzF) blur(5px) saturate(150%)';
-box.appendChild(g);d.documentElement.appendChild(box);
 """

@@ -1,19 +1,14 @@
 package com.jefz.browser.ui
 
 import android.view.ViewGroup
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import com.jefz.browser.JefzWebView
-import com.jefz.browser.statusLensJs
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.BorderStroke
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -168,15 +163,19 @@ fun BrowserRoot(vm: BrowserViewModel) {
             // Ada popup/menu/dialog: isi di belakang diburamkan supaya fokus ke card.
             val popup = vm.menuOpen || vm.jsDialog != null || vm.pendingCred != null || vm.ctxMenu != null
             Box(if (popup) Modifier.fillMaxSize().blur(18.dp) else Modifier.fillMaxSize()) {
-                when (vm.screen) {
-                    Screen.BROWSER -> BrowserMain(vm)
-                    Screen.TABS -> TabsScreen(vm)
-                    Screen.DOWNLOADS -> DownloadsScreen(vm)
-                    Screen.HISTORY -> HistoryScreen(vm)
-                    Screen.BOOKMARKS -> BookmarksScreen(vm)
-                    Screen.PASSWORDS -> PasswordsScreen(vm)
-                    Screen.SETTINGS -> SettingsScreen(vm)
+                val statusPx = statusTopPx()
+                Box(Modifier.fillMaxSize().statusLens(statusPx, c.isDark)) {
+                    when (vm.screen) {
+                        Screen.BROWSER -> BrowserMain(vm)
+                        Screen.TABS -> TabsScreen(vm)
+                        Screen.DOWNLOADS -> DownloadsScreen(vm)
+                        Screen.HISTORY -> HistoryScreen(vm)
+                        Screen.BOOKMARKS -> BookmarksScreen(vm)
+                        Screen.PASSWORDS -> PasswordsScreen(vm)
+                        Screen.SETTINGS -> SettingsScreen(vm)
+                    }
                 }
+                StatusCard(statusPx)
             }
             if (popup) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
             AppDialogs(vm)
@@ -208,37 +207,46 @@ private fun BrowserMain(vm: BrowserViewModel) {
     val c = LocalJefz.current
     val tab = vm.activeTab
     val density = LocalDensity.current
-    val statusPx = WindowInsets.statusBars.union(WindowInsets.displayCutout).getTop(density)
-    val tabsPx = with(density) { 42.dp.roundToPx() }
-    val headerPx = with(density) { 48.dp.roundToPx() }
-    val fullPx = statusPx + tabsPx + headerPx
+    val statusPx = statusTopPx()
+    val chromePx = with(density) { 90.dp.roundToPx() } // TabBar 42 + address bar 48
+    // halaman bisa naik sampai y = 0, yaitu lewat di bawah status bar
+    val maxPx = statusPx + chromePx
     val web = tab != null && tab.started
 
     SearchTheme(vm, tab)
 
-    val top = with(density) { (statusPx + tabsPx).toDp() }
-    val headerDp = with(density) { headerPx.toDp() }
+    var startOff by remember(tab?.id) { mutableFloatStateOf(0f) }
+    val startScroll = remember(tab?.id, maxPx) { hideOnScroll(maxPx.toFloat(), { startOff }) { startOff = it } }
     // dibaca saat layout saja, jadi tidak recompose tiap frame
-    fun offset() = if (web && !vm.menuOpen) tab!!.header.coerceIn(0f, headerPx.toFloat()) else 0f
-    SideEffect { (tab?.webView as? JefzWebView)?.headerMax = headerPx.toFloat() }
+    fun offset() = when {
+        vm.menuOpen -> 0f
+        web -> tab!!.header
+        else -> startOff
+    }.coerceIn(0f, maxPx.toFloat())
+
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-        Box(Modifier.fillMaxSize().padding(top = top).layout { m, cons ->
+        Box(Modifier.fillMaxSize().layout { m, cons ->
             val off = offset()
-            val moving = web && tab!!.headerMoving
             // tinggi WebView hanya berubah saat mulai/selesai geser; selama geser cukup dipindah
-            val cut = if (!moving && off == 0f) headerPx else 0
-            val p = m.measure(cons.copy(minHeight = cons.maxHeight - cut, maxHeight = cons.maxHeight - cut))
-            layout(cons.maxWidth, cons.maxHeight) { p.place(0, headerPx - off.roundToInt()) }
-        }) {
-            if (tab == null || !tab.started) StartPage(vm) else WebArea(vm, tab)
-        }
-        Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().background(c.surface)) {
-                Spacer(Modifier.height(with(density) { statusPx.toDp() }))
-                TabStrip(vm)
+            val cut = when {
+                !web -> maxPx - off.roundToInt()
+                !tab!!.headerMoving && off == 0f -> maxPx
+                else -> 0
             }
-            Box(Modifier.fillMaxWidth().height(headerDp).clipToBounds()) {
-                Column(Modifier.fillMaxWidth().offset { IntOffset(0, -offset().roundToInt()) }.background(c.bg)) {
+            val p = m.measure(cons.copy(minHeight = cons.maxHeight - cut, maxHeight = cons.maxHeight - cut))
+            layout(cons.maxWidth, cons.maxHeight) { p.place(0, maxPx - off.roundToInt()) }
+        }) {
+            if (tab == null || !tab.started) Box(Modifier.nestedScroll(startScroll)) { StartPage(vm) }
+            else WebArea(vm, tab, maxPx.toFloat(), statusPx.toFloat())
+        }
+        // TabBar + address bar sembunyi bersamaan
+        Box(
+            Modifier.fillMaxWidth().padding(top = with(density) { statusPx.toDp() })
+                .height(with(density) { chromePx.toDp() }).clipToBounds()
+        ) {
+            Column(Modifier.fillMaxWidth().offset { IntOffset(0, -offset().roundToInt().coerceAtMost(chromePx)) }) {
+                Box(Modifier.fillMaxWidth().background(c.surface)) { TabStrip(vm) }
+                Column(Modifier.fillMaxWidth().background(c.bg)) {
                     AddressBar(vm, tab)
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
                         if (tab != null && tab.loading) {
@@ -257,7 +265,7 @@ private fun BrowserMain(vm: BrowserViewModel) {
 }
 
 @Composable
-private fun WebArea(vm: BrowserViewModel, tab: TabState) {
+private fun WebArea(vm: BrowserViewModel, tab: TabState, headerMax: Float, statusBottom: Float) {
     @Suppress("UNUSED_VARIABLE")
     val key = tab.reloadKey
     // Theme Liquid: WebView halaman search tembus; card kaca per kotak dibuat di WebTheme.
@@ -267,11 +275,13 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState) {
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
+            (wv as? JefzWebView)?.let { it.headerMax = headerMax; it.statusBottom = statusBottom }
             if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
                 frame.removeAllViews()
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
+            if (!glass) (wv as? JefzWebView)?.setCards("")
             wv.setBackgroundColor(if (glass) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
             wv.onResume()
             vm.tabs.forEach { if (it !== tab) it.webView?.onPause() }
@@ -487,7 +497,7 @@ private fun StartPage(vm: BrowserViewModel) {
     ) {
         Spacer(Modifier.height(36.dp))
         Column(
-            if (c.bg.alpha == 0f) Modifier.fillMaxWidth().liquidGlass(28.dp, thick = true).padding(vertical = 24.dp) else Modifier,
+            if (c.bg.alpha == 0f) Modifier.fillMaxWidth().jefzCard().padding(vertical = 24.dp) else Modifier,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("Jefz", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = c.accent)
@@ -522,8 +532,7 @@ private fun StartPage(vm: BrowserViewModel) {
 private fun Tile(label: String, icon: ImageVector, onClick: () -> Unit) {
     val c = LocalJefz.current
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(20.dp))
-            .then(if (c.bg.alpha == 0f) Modifier.cardGlass(20.dp) else Modifier)
+        Modifier.width(76.dp).jefzCard(24.dp, solid = Color.Transparent)
             .clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -584,7 +593,8 @@ private fun MenuPanel(vm: BrowserViewModel) {
     var sitesOpen by remember { mutableStateOf(false) }
     val tab = vm.activeTab
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.dp, JefzRim),
         color = c.surfaceHigh,
         shadowElevation = 12.dp,
         modifier = Modifier.width(240.dp).heightIn(max = 540.dp)
@@ -654,6 +664,7 @@ private fun AppDialogs(vm: BrowserViewModel) {
     vm.jsDialog?.let { d ->
         AlertDialog(
             onDismissRequest = { d.result.cancel(); vm.jsDialog = null },
+            modifier = Modifier.border(1.dp, JefzRim, RoundedCornerShape(28.dp)),
             containerColor = c.surfaceHigh,
             textContentColor = c.text,
             text = { Text(d.message) },
@@ -667,6 +678,7 @@ private fun AppDialogs(vm: BrowserViewModel) {
     vm.pendingCred?.let { p ->
         AlertDialog(
             onDismissRequest = { vm.pendingCred = null },
+            modifier = Modifier.border(1.dp, JefzRim, RoundedCornerShape(28.dp)),
             containerColor = c.surfaceHigh,
             titleContentColor = c.text,
             textContentColor = c.text,
@@ -682,6 +694,7 @@ private fun AppDialogs(vm: BrowserViewModel) {
     vm.ctxMenu?.let { info ->
         AlertDialog(
             onDismissRequest = { vm.ctxMenu = null },
+            modifier = Modifier.border(1.dp, JefzRim, RoundedCornerShape(28.dp)),
             containerColor = c.surfaceHigh,
             textContentColor = c.text,
             confirmButton = {},

@@ -74,17 +74,16 @@ fun Modifier.liquidGlass(radius: Dp, thick: Boolean = false): Modifier = compose
     )
 }
 
-/** Kaca tebal ringan untuk kartu yang ikut scroll (sama seperti .note-card). */
-fun Modifier.cardGlass(radius: Dp): Modifier {
-    val shape = RoundedCornerShape(radius)
-    return clip(shape)
-        .background(
-            Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.12f), 0.38f to Color.Black.copy(alpha = 0.40f),
-                0.72f to Color.Black.copy(alpha = 0.34f), 1f to Color.White.copy(alpha = 0.07f)
-            )
-        )
-        .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+/** Garis tepi card Jefz. */
+val JefzRim = Brush.verticalGradient(
+    listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.20f))
+)
+
+/** Gaya "card Jefz" untuk semua card; theme non-Liquid memakai warna polos. */
+@Composable
+fun Modifier.jefzCard(radius: Dp = 28.dp, solid: Color = LocalJefz.current.surfaceHigh): Modifier {
+    val base = clip(RoundedCornerShape(radius))
+    return if (LocalJefz.current.bg.alpha == 0f) base.liquidGlass(radius, thick = true) else base.background(solid)
 }
 
 @Composable

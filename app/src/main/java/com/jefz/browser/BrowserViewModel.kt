@@ -73,7 +73,6 @@ class TabState(val id: Long) {
     var pull by mutableFloatStateOf(0f)
     var header by mutableFloatStateOf(0f)
     var headerMoving by mutableStateOf(false)
-    var bleed by mutableStateOf(false)
     var fabAdd by mutableStateOf(false)
     var reloadedAt = 0L
     var parentId: Long? = null
@@ -670,7 +669,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.started = true
             tab.header = 0f
             tab.headerMoving = false
-            tab.bleed = false
+            (view as? JefzWebView)?.setCards("")
             tab.fabAdd = false
             tab.pull = 0f
             if (url != null && url.startsWith("http")) {
@@ -813,6 +812,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         @JavascriptInterface
         fun onTouchTop(canPull: Boolean) {
             (tab.webView as? JefzWebView)?.domCanPull = canPull
+        }
+
+        @JavascriptInterface
+        fun onCards(data: String) {
+            mainHandler.post {
+                val ok = settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
+                (tab.webView as? JefzWebView)?.setCards(if (ok) data else "")
+            }
         }
 
         @JavascriptInterface
