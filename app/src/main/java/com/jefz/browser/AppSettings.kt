@@ -33,7 +33,7 @@ class Pref<T : Any>(private val sp: SharedPreferences, private val key: String, 
 
 class AppSettings(ctx: Context) {
     private val sp = ctx.getSharedPreferences("jefz_settings", Context.MODE_PRIVATE)
-    val theme = Pref(sp, "theme", AppTheme.BLACK.name)
+    val theme = Pref(sp, "theme", AppTheme.LIQUID.name)
     val blockAds = Pref(sp, "block_ads", true)
     val blockPopups = Pref(sp, "block_popups", true)
     val blockRedirects = Pref(sp, "block_redirects", true)
@@ -44,5 +44,5 @@ class AppSettings(ctx: Context) {
     val connections = Pref(sp, "connections", 8)
 
     val appTheme: AppTheme
-        get() = runCatching { AppTheme.valueOf(theme.value) }.getOrDefault(AppTheme.BLACK)
+        get() = runCatching { AppTheme.valueOf(theme.value) }.getOrDefault(AppTheme.LIQUID)
 }

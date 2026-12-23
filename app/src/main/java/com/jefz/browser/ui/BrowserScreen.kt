@@ -245,8 +245,11 @@ private fun BrowserMain(vm: BrowserViewModel) {
 private fun WebArea(vm: BrowserViewModel, tab: TabState) {
     @Suppress("UNUSED_VARIABLE")
     val key = tab.reloadKey
+    // Halaman search di theme Liquid duduk di atas kaca tebal, sama seperti card halaman utama.
+    val glass = vm.settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        modifier = if (glass) Modifier.fillMaxSize().padding(6.dp).liquidGlass(28.dp, thick = true)
+            .clip(RoundedCornerShape(28.dp)).background(Color(0x40000000)) else Modifier.fillMaxSize(),
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
@@ -283,12 +286,16 @@ private fun PullIndicator(pull: Float) {
 private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
     val c = LocalJefz.current
     val black = vm.settings.appTheme == AppTheme.BLACK || vm.settings.appTheme == AppTheme.LIQUID
-    LaunchedEffect(tab?.id, tab?.url, tab?.reloadKey, black, c) {
+    val glass = vm.settings.appTheme == AppTheme.LIQUID
+    LaunchedEffect(tab?.id, tab?.url, tab?.reloadKey, black, glass, c) {
         val t = tab ?: return@LaunchedEffect
-        if (!isSearchPage(t.url)) return@LaunchedEffect
+        val search = isSearchPage(t.url)
+        // WebView dibuat tembus hanya di halaman search theme Liquid.
+        t.webView?.setBackgroundColor(if (search && glass) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
+        if (!search) return@LaunchedEffect
         while (true) {
             val hex = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
-            t.webView?.evaluateJavascript(searchThemeJs(black, hex), null)
+            t.webView?.evaluateJavascript(searchThemeJs(black, glass, hex), null)
             delay(300)
         }
     }
