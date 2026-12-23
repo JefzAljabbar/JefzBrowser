@@ -39,7 +39,11 @@ object Liquid {
     private var to = from + 90f
     private var start = SystemClock.uptimeMillis()
 
-    /** x, y, lebar, tinggi, radius (px layar); radius negatif = kaca tebal. */
+    /** Batas bawah kaca atas (px layar). */
+    @Volatile
+    var topBar = 0f
+
+    /** x, y, lebar, tinggi, radius (px layar); radius negatif = kaca tebal; elemen ke-6 = dalamnya digelapkan. */
     val boxes = ConcurrentHashMap<Any, FloatArray>()
 
     @Synchronized
@@ -160,7 +164,7 @@ private class LiquidRenderer(private val view: GLSurfaceView, private val densit
             boxes[n * 4 + 1] = (b[1] - loc[1]) / density
             boxes[n * 4 + 2] = b[2] / density
             boxes[n * 4 + 3] = b[3] / density
-            radii[n] = b[4] / density
+            radii[n] = b[4] / density - (if (b.size > 5) 1000f else 0f)
             n++
         }
         GLES20.glUseProgram(prog)
@@ -171,6 +175,7 @@ private class LiquidRenderer(private val view: GLSurfaceView, private val densit
         GLES20.glUniform1f(u("time"), (last - t0) / 3000f)
         GLES20.glUniform1f(u("hue"), Liquid.hue())
         GLES20.glUniform1i(u("count"), n)
+        GLES20.glUniform1f(u("bar"), (Liquid.topBar - loc[1]) / density)
         GLES20.glUniform4fv(u("box"), N, boxes, 0)
         GLES20.glUniform1fv(u("rad"), N, radii, 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
@@ -186,7 +191,7 @@ precision highp float;
 precision mediump float;
 #endif
 const float DIM=0.58;
-uniform vec2 res; uniform float time, hue; uniform vec4 box[24]; uniform float rad[24]; uniform int count;
+uniform vec2 res; uniform float time, hue; uniform vec4 box[24]; uniform float rad[24]; uniform int count; uniform float bar;
 vec3 pal(float s, float v){ vec3 k=clamp(abs(mod(hue/60.+vec3(0,4,2),6.)-3.)-1.,0.,1.); return v*mix(vec3(1),k,s); }
 vec3 wave(vec2 p){
   vec2 q=p/300.;
@@ -198,12 +203,13 @@ vec3 wave(vec2 p){
 }
 void main(){
   vec2 p=gl_FragCoord.xy*1.25; p.y=res.y-p.y;
-  vec2 off=vec2(0); float inside=0., edge=0., light=0.;
+  vec2 off=vec2(0); float inside=0., edge=0., light=0., shade=0., keep=0.;
   for(int i=0;i<24;i++){
     if(i>=count) break;
     vec2 h=box[i].zw*.5, d=p-box[i].xy-h;
     float big=step(rad[i],-.5);   // radius negatif = kaca tebal (countdown)
-    float r=min(abs(rad[i]),min(h.x,h.y));
+    float dimc=step(rad[i],-999.);
+    float r=min(abs(rad[i])-1000.*dimc,min(h.x,h.y));
     vec2 c=abs(d)-h+r;
     float s=length(max(c,0.))+min(max(c.x,c.y),0.)-r;
     float cov=clamp(.5-s/1.25,0.,1.);
@@ -213,6 +219,8 @@ void main(){
       vec2 n=(c.x>0.&&c.y>0.)?normalize(c):(c.x>c.y?vec2(1,0):vec2(0,1));
       n*=sign(d+.001);
       off=-n*e*e*e*46.-d*.07; edge=e; inside=cov;
+      keep=cov*(1.-dimc);   // kaca address bar tidak ikut tertimpa kaca atas
+      shade=dimc*.55*smoothstep(2.,14.,-s);   // tengah gelap, tepi kaca tetap bening
       light=pow(e,5.)*(.25+.75*abs(dot(n,normalize(vec2(-.5,-.85)))));
       if(big>.5){
         // kaca tebal: background ASLI dibiaskan, tepi lengkungnya lebar sampai ke dalam
@@ -228,6 +236,15 @@ void main(){
     col=vec3(wave(p+off*1.12).r, wave(p+off).g, wave(p+off*.88).b);
     col=mix(wave(p)*.9, col*(.9-.12*edge)+light*.45, inside);
   } else col=wave(p)*.9;
+  col*=1.-shade;
+  if(bar>0.){
+    float k=(1.-smoothstep(bar-8.,bar+18.,p.y))*(1.-keep);
+    if(k>0.){
+      float e=1.-clamp(abs(p.y-bar+8.)/30.,0.,1.);
+      vec2 o=vec2(0.,-34.*e*e);
+      col=mix(col, vec3(wave(p+o*1.15).r, wave(p+o).g, wave(p+o*.85).b)*.55, k);
+    }
+  }
   gl_FragColor=vec4(col*DIM,1); // digelapkan: warna sama, kecerahan diturunkan
 }
 """

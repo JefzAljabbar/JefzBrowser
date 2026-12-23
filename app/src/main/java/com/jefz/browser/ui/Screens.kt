@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.mutableFloatStateOf
 import kotlin.math.roundToInt
@@ -57,7 +57,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -104,34 +103,30 @@ fun ScreenScaffold(
     title: String,
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit
+    content: @Composable ColumnScope.(top: Dp) -> Unit
 ) {
     val c = LocalJefz.current
     val density = LocalDensity.current
     val statusPx = statusTopPx()
-    val barPx = with(density) { 57.dp.roundToPx() }
+    val barPx = with(density) { 56.dp.roundToPx() }
     val maxPx = statusPx + barPx
     var off by remember { mutableFloatStateOf(0f) }
-    val scroll = remember(maxPx) { hideOnScroll(maxPx.toFloat(), { off }) { off = it } }
+    val scroll = remember(maxPx) { followScroll(maxPx.toFloat(), { off }) { off = it } }
     Box(Modifier.fillMaxSize().background(c.bg).navigationBarsPadding().nestedScroll(scroll)) {
-        Column(Modifier.fillMaxSize().layout { m, cons ->
-            val y = maxPx - off.roundToInt().coerceIn(0, maxPx)
-            val p = m.measure(cons.copy(minHeight = cons.maxHeight - y, maxHeight = cons.maxHeight - y))
-            layout(cons.maxWidth, cons.maxHeight) { p.place(0, y) }
-        }) { content() }
+        val topDp = with(density) { maxPx.toDp() }
+        Column(Modifier.fillMaxSize().topGlass(c.isDark) { maxPx - off }) { content(topDp) }
         Box(
             Modifier.fillMaxWidth().padding(top = with(density) { statusPx.toDp() })
                 .height(with(density) { barPx.toDp() }).clipToBounds()
         ) {
             Column(Modifier.offset { IntOffset(0, -off.roundToInt().coerceIn(0, barPx)) }) {
-                Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(c.bg).height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = c.text)
                     }
                     Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1)
                     actions()
                 }
-                HorizontalDivider(color = c.outline)
             }
         }
     }
@@ -177,10 +172,10 @@ fun TabsScreen(vm: BrowserViewModel) {
                 TopIcon(Icons.Default.DeleteSweep) { vm.clearTabs() }
             }
         }
-    ) {
+    ) { top ->
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(vm.tabs, key = { it.id }) { t ->
@@ -261,11 +256,11 @@ fun DownloadsScreen(vm: BrowserViewModel) {
     val ctx = LocalContext.current
     ScreenScaffold("Download", { vm.screen = Screen.BROWSER }, actions = {
         TopIcon(Icons.Default.DeleteSweep) { DownloadCenter.clearFinished() }
-    }) {
+    }) { top ->
         if (DownloadCenter.items.isEmpty()) {
             EmptyHint("Belum ada unduhan")
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(DownloadCenter.items, key = { it.id }) { d -> DownloadRow(d, ctx) }
             }
         }
@@ -332,9 +327,9 @@ fun HistoryScreen(vm: BrowserViewModel) {
     var q by remember { mutableStateOf("") }
     ScreenScaffold("History", { vm.screen = Screen.BROWSER }, actions = {
         TopIcon(Icons.Default.DeleteSweep) { vm.data.clearHistory() }
-    }) {
+    }) { top ->
         val list = vm.data.history.filter { q.isBlank() || it.title.contains(q, true) || it.url.contains(q, true) }.take(300)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "cari") { SearchBox(q) { q = it } }
             if (list.isEmpty()) {
                 item(key = "kosong") { Text("Riwayat kosong", color = c.subtext, modifier = Modifier.padding(16.dp)) }
@@ -376,11 +371,11 @@ private fun SearchBox(value: String, onChange: (String) -> Unit) {
 @Composable
 fun BookmarksScreen(vm: BrowserViewModel) {
     val c = LocalJefz.current
-    ScreenScaffold("Bookmark", { vm.screen = Screen.BROWSER }) {
+    ScreenScaffold("Bookmark", { vm.screen = Screen.BROWSER }) { top ->
         if (vm.data.bookmarks.isEmpty()) {
             EmptyHint("Belum ada bookmark.\nTekan ikon bintang di address bar.")
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.data.bookmarks.toList(), key = { it.url }) { b ->
                     Row(
                         Modifier.fillMaxWidth().jefzCard(22.dp, solid = Color.Transparent).clickable { vm.openInActive(b.url) }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
@@ -402,11 +397,11 @@ fun BookmarksScreen(vm: BrowserViewModel) {
 @Composable
 fun PasswordsScreen(vm: BrowserViewModel) {
     val c = LocalJefz.current
-    ScreenScaffold("Password tersimpan", { vm.screen = Screen.BROWSER }) {
+    ScreenScaffold("Password tersimpan", { vm.screen = Screen.BROWSER }) { top ->
         if (vm.data.credentials.isEmpty()) {
             EmptyHint("Belum ada kata sandi tersimpan")
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, top = top + 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.data.credentials.toList(), key = { it.host + it.user }) { cr -> CredentialRow(vm, cr) }
             }
         }
@@ -465,8 +460,9 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 fun SettingsScreen(vm: BrowserViewModel) {
     val c = LocalJefz.current
     val s = vm.settings
-    ScreenScaffold("Setting", { vm.screen = Screen.BROWSER }) {
+    ScreenScaffold("Setting", { vm.screen = Screen.BROWSER }) { top ->
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(top))
             SectionTitle("TEMA")
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppTheme.values().forEach { t -> Chip(t.label, s.appTheme == t) { s.theme.set(t.name) } }

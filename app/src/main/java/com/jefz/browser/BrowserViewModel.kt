@@ -72,7 +72,8 @@ class TabState(val id: Long) {
     var reloadKey by mutableIntStateOf(0)
     var pull by mutableFloatStateOf(0f)
     var header by mutableFloatStateOf(0f)
-    var headerMoving by mutableStateOf(false)
+    /** false untuk halaman seperti aplikasi web (tidak bisa di-scroll): WebView ditaruh di bawah header. */
+    var padded by mutableStateOf(true)
     var fabAdd by mutableStateOf(false)
     var reloadedAt = 0L
     var parentId: Long? = null
@@ -487,7 +488,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val wv = JefzWebView(wrapper)
         wv.onPull = { tab.pull = it }
         wv.getHeader = { tab.header }
-        wv.setHeader = { v, moving -> tab.header = v; tab.headerMoving = moving }
+        wv.setHeader = { tab.header = it }
         wv.onRefresh = { reload(tab) }
         configure(wv, tab)
         tab.webView = wv
@@ -668,7 +669,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.loading = true
             tab.started = true
             tab.header = 0f
-            tab.headerMoving = false
+            tab.padded = true
             (view as? JefzWebView)?.setCards("")
             tab.fabAdd = false
             tab.pull = 0f
@@ -820,6 +821,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 val ok = settings.appTheme == AppTheme.LIQUID && isSearchPage(tab.url)
                 (tab.webView as? JefzWebView)?.setCards(if (ok) data else "")
             }
+        }
+
+        @JavascriptInterface
+        fun onInset(padded: Boolean) {
+            mainHandler.post { tab.padded = padded }
         }
 
         @JavascriptInterface

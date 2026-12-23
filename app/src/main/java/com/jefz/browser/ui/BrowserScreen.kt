@@ -138,6 +138,7 @@ import com.jefz.browser.DownloadCenter
 import com.jefz.browser.Screen
 import com.jefz.browser.TabState
 import com.jefz.browser.displayUrl
+import com.jefz.browser.insetJs
 import com.jefz.browser.isSearchPage
 import com.jefz.browser.searchThemeJs
 import kotlinx.coroutines.delay
@@ -163,19 +164,15 @@ fun BrowserRoot(vm: BrowserViewModel) {
             // Ada popup/menu/dialog: isi di belakang diburamkan supaya fokus ke card.
             val popup = vm.menuOpen || vm.jsDialog != null || vm.pendingCred != null || vm.ctxMenu != null
             Box(if (popup) Modifier.fillMaxSize().blur(18.dp) else Modifier.fillMaxSize()) {
-                val statusPx = statusTopPx()
-                Box(Modifier.fillMaxSize().statusLens(statusPx, c.isDark)) {
-                    when (vm.screen) {
-                        Screen.BROWSER -> BrowserMain(vm)
-                        Screen.TABS -> TabsScreen(vm)
-                        Screen.DOWNLOADS -> DownloadsScreen(vm)
-                        Screen.HISTORY -> HistoryScreen(vm)
-                        Screen.BOOKMARKS -> BookmarksScreen(vm)
-                        Screen.PASSWORDS -> PasswordsScreen(vm)
-                        Screen.SETTINGS -> SettingsScreen(vm)
-                    }
+                when (vm.screen) {
+                    Screen.BROWSER -> BrowserMain(vm)
+                    Screen.TABS -> TabsScreen(vm)
+                    Screen.DOWNLOADS -> DownloadsScreen(vm)
+                    Screen.HISTORY -> HistoryScreen(vm)
+                    Screen.BOOKMARKS -> BookmarksScreen(vm)
+                    Screen.PASSWORDS -> PasswordsScreen(vm)
+                    Screen.SETTINGS -> SettingsScreen(vm)
                 }
-                StatusCard(statusPx)
             }
             if (popup) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
             AppDialogs(vm)
@@ -216,28 +213,26 @@ private fun BrowserMain(vm: BrowserViewModel) {
     SearchTheme(vm, tab)
 
     var startOff by remember(tab?.id) { mutableFloatStateOf(0f) }
-    val startScroll = remember(tab?.id, maxPx) { hideOnScroll(maxPx.toFloat(), { startOff }) { startOff = it } }
+    val startScroll = remember(tab?.id, maxPx) { followScroll(maxPx.toFloat(), { startOff }) { startOff = it } }
     // dibaca saat layout saja, jadi tidak recompose tiap frame
     fun offset() = when {
         vm.menuOpen -> 0f
-        web -> tab!!.header
+        web -> if (tab!!.padded) tab.header else 0f
         else -> startOff
     }.coerceIn(0f, maxPx.toFloat())
 
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-        Box(Modifier.fillMaxSize().layout { m, cons ->
-            val off = offset()
-            // tinggi WebView hanya berubah saat mulai/selesai geser; selama geser cukup dipindah
-            val cut = when {
-                !web -> maxPx - off.roundToInt()
-                !tab!!.headerMoving && off == 0f -> maxPx
-                else -> 0
+        // isi mulai dari y = 0; ruang untuk header ada di dalam halaman, jadi ikut ter-scroll
+        val topDp = with(density) { maxPx.toDp() }
+        Box(Modifier.fillMaxSize().topGlass(c.isDark) { maxPx - offset() }) {
+            if (tab == null || !tab.started) {
+                Box(Modifier.nestedScroll(startScroll)) { StartPage(vm, topDp) }
+            } else {
+                // aplikasi web yang tidak bisa di-scroll tetap diletakkan di bawah header
+                Box(Modifier.fillMaxSize().padding(top = if (tab.padded) 0.dp else topDp)) {
+                    WebArea(vm, tab, maxPx, statusPx)
+                }
             }
-            val p = m.measure(cons.copy(minHeight = cons.maxHeight - cut, maxHeight = cons.maxHeight - cut))
-            layout(cons.maxWidth, cons.maxHeight) { p.place(0, maxPx - off.roundToInt()) }
-        }) {
-            if (tab == null || !tab.started) Box(Modifier.nestedScroll(startScroll)) { StartPage(vm) }
-            else WebArea(vm, tab, maxPx.toFloat(), statusPx.toFloat())
         }
         // TabBar + address bar sembunyi bersamaan
         Box(
@@ -245,7 +240,8 @@ private fun BrowserMain(vm: BrowserViewModel) {
                 .height(with(density) { chromePx.toDp() }).clipToBounds()
         ) {
             Column(Modifier.fillMaxWidth().offset { IntOffset(0, -offset().roundToInt().coerceAtMost(chromePx)) }) {
-                Box(Modifier.fillMaxWidth().background(c.surface)) { TabStrip(vm) }
+                // theme Liquid: latar header = kaca atas, tanpa garis potong
+                Box(Modifier.fillMaxWidth().background(if (c.bg.alpha == 0f) Color.Transparent else c.surface)) { TabStrip(vm) }
                 Column(Modifier.fillMaxWidth().background(c.bg)) {
                     AddressBar(vm, tab)
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -265,7 +261,7 @@ private fun BrowserMain(vm: BrowserViewModel) {
 }
 
 @Composable
-private fun WebArea(vm: BrowserViewModel, tab: TabState, headerMax: Float, statusBottom: Float) {
+private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx: Int) {
     @Suppress("UNUSED_VARIABLE")
     val key = tab.reloadKey
     // Theme Liquid: WebView halaman search tembus; card kaca per kotak dibuat di WebTheme.
@@ -275,7 +271,7 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerMax: Float, statu
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
-            (wv as? JefzWebView)?.let { it.headerMax = headerMax; it.statusBottom = statusBottom }
+            (wv as? JefzWebView)?.headerMax = headerPx.toFloat()
             if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
                 frame.removeAllViews()
                 (wv.parent as? ViewGroup)?.removeView(wv)
@@ -288,7 +284,15 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerMax: Float, statu
         },
         onRelease = { it.removeAllViews() }
     )
-    PullIndicator(tab.pull)
+    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx) {
+        while (true) {
+            tab.webView?.let { if (it.width > 0) it.evaluateJavascript(insetJs(headerPx, statusPx, it.width), null) }
+            delay(250)
+        }
+    }
+    Box(Modifier.padding(top = if (tab.padded) with(LocalDensity.current) { headerPx.toDp() } else 0.dp)) {
+        PullIndicator(tab.pull)
+    }
 }
 
 @Composable
@@ -489,13 +493,13 @@ private fun UrlField(vm: BrowserViewModel, tab: TabState?) {
 
 // ---------------------------------------------------------------- start page
 @Composable
-private fun StartPage(vm: BrowserViewModel) {
+private fun StartPage(vm: BrowserViewModel, top: Dp) {
     val c = LocalJefz.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(top))
         Column(
             if (c.bg.alpha == 0f) Modifier.fillMaxWidth().jefzCard().padding(vertical = 24.dp) else Modifier,
             horizontalAlignment = Alignment.CenterHorizontally
