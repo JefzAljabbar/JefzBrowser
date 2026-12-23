@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.Jefz" parent="android:Theme.Material.NoActionBar">
+        <!-- false = web membaca prefers-color-scheme: dark -->
+        <item name="android:isLightTheme" tools:targetApi="q">false</item>
         <item name="android:windowBackground">@color/jz_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <!-- dipakai WebView hanya saat tema aplikasi White -->
+    <style name="Theme.Jefz.WebLight" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:isLightTheme" tools:targetApi="q">true</item>
     </style>
 </resources>

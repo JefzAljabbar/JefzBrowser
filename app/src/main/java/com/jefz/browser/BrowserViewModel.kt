@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
+import android.view.ContextThemeWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -160,13 +161,41 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ lifecycle
     fun attach(a: Activity) {
         activity = a
-        wrappers.forEach { it.setBaseContext(a) }
+        wrappers.forEach { it.setBaseContext(webContext()) }
     }
 
     fun detach(a: Activity) {
         if (activity === a) {
             activity = null
-            wrappers.forEach { it.setBaseContext(getApplication<Application>()) }
+            wrappers.forEach { it.setBaseContext(webContext()) }
+        }
+    }
+
+    // ------------------------------------------------------------ mode gelap web
+    /** Semua tema selain White memberi tahu web bahwa browser memakai mode gelap. */
+    private val webDark: Boolean get() = settings.appTheme != AppTheme.WHITE
+
+    /** Konteks WebView: isLightTheme di theme ini yang dibaca web sebagai prefers-color-scheme. */
+    private fun webContext(): Context = ContextThemeWrapper(
+        activity ?: getApplication<Application>(),
+        if (webDark) R.style.Theme_Jefz else R.style.Theme_Jefz_WebLight
+    )
+
+    /** Warna dasar WebView. Gelap hanya kalau penggelapan aktif, supaya tidak ada teks hitam di latar hitam. */
+    fun webBaseColor(): Int = when {
+        !webDark || !settings.forceDark.value -> android.graphics.Color.WHITE
+        settings.appTheme == AppTheme.DARK -> 0xFF121317.toInt()
+        else -> android.graphics.Color.BLACK
+    }
+
+    /** Ganti tema gelap <-> White: WebView yang sudah terbuka diberi tahu lalu dimuat ulang. */
+    fun onThemeChanged() {
+        wrappers.forEach { it.setBaseContext(webContext()) }
+        tabs.forEach { t ->
+            val wv = t.webView as? JefzWebView ?: return@forEach
+            if (wv.webDark == webDark) return@forEach
+            applyDark(wv, refresh = true)
+            if (t.url.startsWith("http")) wv.reload()
         }
     }
 
@@ -487,8 +516,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ webview
     fun webViewFor(tab: TabState, autoLoad: Boolean = true): WebView {
         tab.webView?.let { return it }
-        val wrapper = MutableContextWrapper(getApplication<Application>())
-        activity?.let { wrapper.setBaseContext(it) }
+        val wrapper = MutableContextWrapper(webContext())
         wrappers.add(wrapper)
         val wv = JefzWebView(wrapper)
         wv.onPull = { tab.pull = it }
@@ -502,10 +530,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @Suppress("DEPRECATION")
-    private fun applyDark(wv: WebView) {
-        val on = settings.forceDark.value
+    private fun applyDark(wv: WebView, refresh: Boolean = false) {
+        val on = settings.forceDark.value && webDark
+        (wv as? JefzWebView)?.webDark = webDark
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                // nilai dibalik sesaat supaya WebView membaca ulang theme-nya
+                if (refresh) WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, !on)
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, on)
             } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 WebSettingsCompat.setForceDark(wv.settings, if (on) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF)

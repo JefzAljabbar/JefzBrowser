@@ -10,6 +10,8 @@ import kotlin.math.abs
 
 /** WebView dengan tarik-untuk-refresh dan deteksi arah scroll. */
 class JefzWebView(context: Context) : WebView(context) {
+    /** Mode yang sedang dilaporkan ke web (true = dark). */
+    var webDark = true
     var onPull: (Float) -> Unit = {}
     var onRefresh: () -> Unit = {}
     /** Header (status + TabBar + address bar): tinggi maksimum dan geserannya (0 = tampil penuh). */

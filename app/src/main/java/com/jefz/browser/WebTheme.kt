@@ -31,8 +31,9 @@ var TITLE='a h3,a h2,h3 a,h2 a,a [role=heading],.snippet a .title';
 var SITE='cite,cite *,.b_attribution,.b_attribution *,[data-testid=result-extras-url-link],[data-testid=result-extras-url-link] *,.snippet-url,.snippet-url *,.netloc,.tjvcx,.tjvcx *,.qLRx3b,.qLRx3b *,.ob9lvb,.ob9lvb *,.result__url';
 var NAME='.VuuXrf,.VuuXrf *,.tptt,.site-name';
 var URLRE=/^\s*(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\s*(\/|›).*)?\s*$/i;
-var m0=getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g);
-var dark=black||(m0&&(m0.length<4||+m0[3]>0)&&+m0[0]+ +m0[1]+ +m0[2]<300);
+function sumBg(el){var m=getComputedStyle(el).backgroundColor.match(/[\d.]+/g);return m&&(m.length<4||+m[3]>0)?+m[0]+ +m[1]+ +m[2]:null;}
+var sum=sumBg(document.body);if(sum===null)sum=sumBg(root);
+var dark=black||(sum!==null?sum<300:matchMedia('(prefers-color-scheme: dark)').matches);
 var ttl=dark?'#E6E6EC':'#1B1C20';
 window.__jzT.light=!dark;opposite();
 var std=dark?'#DADCE0':'#202124';

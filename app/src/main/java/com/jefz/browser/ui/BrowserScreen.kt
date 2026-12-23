@@ -171,6 +171,7 @@ fun BrowserRoot(vm: BrowserViewModel) {
             ctrl.isAppearanceLightNavigationBars = !c.isDark
         }
         BackHandler(enabled = vm.canHandleBack) { vm.onBack() }
+        LaunchedEffect(vm.settings.appTheme) { vm.onThemeChanged() }
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
             if (vm.settings.appTheme == AppTheme.LIQUID) {
@@ -349,7 +350,7 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
                 frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
             if (!glass) (wv as? JefzWebView)?.setCards("")
-            wv.setBackgroundColor(if (glass) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
+            wv.setBackgroundColor(if (glass) android.graphics.Color.TRANSPARENT else vm.webBaseColor())
             wv.onResume()
             vm.tabs.forEach { if (it !== tab) it.webView?.onPause() }
         },
@@ -406,7 +407,7 @@ private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
         val t = tab ?: return@LaunchedEffect
         val search = isSearchPage(t.url)
         // WebView dibuat tembus hanya di theme Liquid: halaman search & web berlatar polos.
-        t.webView?.setBackgroundColor(if (glass && (search || t.glassSite)) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
+        t.webView?.setBackgroundColor(if (glass && (search || t.glassSite)) android.graphics.Color.TRANSPARENT else vm.webBaseColor())
         if (!search) {
             if (!t.url.startsWith("http")) return@LaunchedEffect
             if (!glass) {

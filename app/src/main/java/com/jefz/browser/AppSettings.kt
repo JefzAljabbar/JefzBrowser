@@ -39,7 +39,7 @@ class AppSettings(ctx: Context) {
     val blockRedirects = Pref(sp, "block_redirects", true)
     val antiDetect = Pref(sp, "anti_detect", true)
     val thirdPartyCookies = Pref(sp, "cookies_3p", true)
-    val forceDark = Pref(sp, "force_dark", false)
+    val forceDark = Pref(sp, "force_dark", true)
     val searchEngine = Pref(sp, "search", "google")
     val connections = Pref(sp, "connections", 8)
 

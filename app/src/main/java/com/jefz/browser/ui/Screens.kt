@@ -484,7 +484,7 @@ fun SettingsScreen(vm: BrowserViewModel) {
 
             SectionTitle("BROWSING")
             SwitchRow("Cookie pihak ketiga", "", s.thirdPartyCookies.value) { s.thirdPartyCookies.set(it); vm.onSettingsChanged() }
-            SwitchRow("Mode gelap untuk situs", "Eksperimental", s.forceDark.value) { s.forceDark.set(it); vm.onSettingsChanged() }
+            SwitchRow("Gelapkan situs tanpa mode gelap", "Matikan kalau warna suatu situs terlihat aneh", s.forceDark.value) { s.forceDark.set(it); vm.onSettingsChanged() }
             Text("Mesin pencari", color = c.text, fontSize = 15.sp, modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 6.dp))
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("google" to "Google", "duckduckgo" to "DuckDuckGo", "bing" to "Bing", "brave" to "Brave").forEach { (k, l) ->
