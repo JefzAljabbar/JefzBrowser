@@ -53,6 +53,7 @@ import java.io.FileOutputStream
 import java.net.URLEncoder
 
 private const val ERROR_TITLE = "Gagal memuat"
+private const val JEFZ_HOST = "jefz.vercel.app"
 
 enum class Screen { BROWSER, TABS, DOWNLOADS, HISTORY, BOOKMARKS, PASSWORDS, SETTINGS }
 
@@ -71,6 +72,8 @@ class TabState(val id: Long) {
     var reloadKey by mutableIntStateOf(0)
     var pull by mutableFloatStateOf(0f)
     var barsHidden by mutableStateOf(false)
+    var fabAdd by mutableStateOf(false)
+    var reloadedAt = 0L
     var parentId: Long? = null
     var popupInit = false
     var webView: WebView? = null
@@ -299,14 +302,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun handleIntent(i: Intent?) {
-        val id = i?.getLongExtra("dl", -1L) ?: -1L
-        if (id >= 0) {
-            i?.removeExtra("dl")
-            screen = Screen.DOWNLOADS
-            DownloadCenter.items.firstOrNull { it.id == id && it.state == DlState.DONE }
-                ?.let { DownloadCenter.open(activity ?: return, it) }
-            return
-        }
         val u = i?.data ?: return
         if (i.action == Intent.ACTION_VIEW && (u.scheme == "http" || u.scheme == "https")) newTab(u.toString())
     }
@@ -425,8 +420,9 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reloadOrStop(tab: TabState) {
-        val wv = tab.webView
-        if (tab.loading && wv != null) {
+        val wv = tab.webView ?: return
+        // ketukan ganda setelah refresh jangan sampai menghentikan muatan
+        if (tab.loading && SystemClock.elapsedRealtime() - tab.reloadedAt > 800) {
             wv.stopLoading()
             tab.loading = false
         } else {
@@ -435,15 +431,11 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reload(tab: TabState) {
+        val wv = tab.webView ?: return
+        wv.stopLoading()
+        tab.reloadedAt = SystemClock.elapsedRealtime()
         tab.loading = true
         tab.progress = 10
-        val wv = tab.webView
-        if (wv == null) {
-            webViewFor(tab)
-            tab.reloadKey++
-            return
-        }
-        wv.stopLoading()
         if (wv.title == ERROR_TITLE && tab.url.startsWith("http")) wv.loadUrl(tab.url) else wv.reload()
     }
 
@@ -674,6 +666,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.loading = true
             tab.started = true
             tab.barsHidden = false
+            tab.fabAdd = false
             tab.pull = 0f
             if (url != null && url.startsWith("http")) {
                 tab.url = url
@@ -806,15 +799,25 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun clickPageFab(tab: TabState) {
+        if (hostOf(tab.url) != JEFZ_HOST) return
+        tab.webView?.evaluateJavascript("document.getElementById('fabAddNote').click()", null)
+    }
+
     inner class Bridge(val tab: TabState) {
         @JavascriptInterface
-        fun onTouchTop(top: Boolean) {
-            mainHandler.post { (tab.webView as? JefzWebView)?.pageAtTop = top }
+        fun onTouchTop(canPull: Boolean) {
+            (tab.webView as? JefzWebView)?.domCanPull = canPull
         }
 
         @JavascriptInterface
         fun onBars(hide: Boolean) {
             mainHandler.post { tab.barsHidden = hide }
+        }
+
+        @JavascriptInterface
+        fun onFab(visible: Boolean) {
+            mainHandler.post { tab.fabAdd = visible && hostOf(tab.url) == JEFZ_HOST }
         }
 
         @JavascriptInterface

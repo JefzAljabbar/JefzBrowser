@@ -67,13 +67,26 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT <= 28) perms.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
         if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray())
 
-        if (savedInstanceState == null) vm.handleIntent(intent)
+        if (savedInstanceState == null) {
+            vm.handleIntent(intent)
+            openDownload(intent)
+        }
         setContent { BrowserRoot(vm) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         vm.handleIntent(intent)
+        openDownload(intent)
+    }
+
+    /** Ketuk notifikasi "Unduhan selesai" langsung membuka file-nya. */
+    private fun openDownload(i: Intent?) {
+        val id = i?.getLongExtra(DownloadCenter.EXTRA_OPEN, -1L) ?: -1L
+        val item = DownloadCenter.items.firstOrNull { it.id == id } ?: return
+        i?.removeExtra(DownloadCenter.EXTRA_OPEN)
+        vm.screen = Screen.DOWNLOADS
+        DownloadCenter.open(this, item)
     }
 
     override fun onResume() {

@@ -250,13 +250,7 @@ private fun DownloadRow(d: DownloadItem, ctx: android.content.Context) {
     val c = LocalJefz.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceHigh)
-            .clickable {
-                when (d.state) {
-                    DlState.DONE -> DownloadCenter.open(ctx, d)
-                    DlState.PAUSED, DlState.FAILED, DlState.CANCELED -> DownloadCenter.resume(d)
-                    else -> android.widget.Toast.makeText(ctx, "Masih mengunduh…", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
+            .clickable { DownloadCenter.open(ctx, d) }
             .padding(12.dp)
     ) {
         Text(d.fileName, color = c.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

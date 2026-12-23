@@ -98,6 +98,7 @@ object DownloadCenter {
 
     private const val CH_PROGRESS = "dl_progress"
     private const val CH_DONE = "dl_done"
+    const val EXTRA_OPEN = "open_download"
     private const val APK_MIME = "application/vnd.android.package-archive"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -271,34 +272,53 @@ object DownloadCenter {
     }
 
     fun open(ctx: Context, item: DownloadItem) {
+        fun say(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+        if (item.state != DlState.DONE) {
+            say(if (item.state == DlState.FAILED) "Unduhan gagal: ${item.error}" else "Unduhan belum selesai")
+            return
+        }
         try {
             val uri = Uri.parse(item.savedUri)
-            val exists = runCatching {
-                if (uri.scheme == "file") File(uri.path!!).exists()
-                else ctx.contentResolver.openFileDescriptor(uri, "r")!!.use { true }
-            }.getOrDefault(false)
-            if (!exists) {
-                Toast.makeText(ctx, "File sudah dipindah/dihapus, unduh ulang", Toast.LENGTH_LONG).show()
+            val size = runCatching {
+                if (uri.scheme == "file") File(uri.path!!).takeIf { it.exists() }?.length()
+                else ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+            }.getOrNull()
+            if (size == null) {
+                say("File sudah tidak ada (terhapus atau dipindah). Unduh ulang.")
+                return
+            }
+            if (item.total > 0 && size >= 0 && size != item.total) {
+                say("File tidak utuh. Unduh ulang.")
+                return
+            }
+            val ext = item.fileName.substringAfterLast('.', "").lowercase()
+            if (ext in setOf("apks", "xapk", "apkm")) {
+                say("Ini paket split APK (.$ext), perlu aplikasi pemasang khusus seperti SAI")
+                return
+            }
+            val mime = mimeFor(item)
+            if (mime == APK_MIME) {
+                if (!ctx.packageManager.canRequestPackageInstalls()) {
+                    say("Aktifkan \"Izinkan dari sumber ini\", lalu buka lagi file-nya")
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    return
+                }
+                ApkInstaller.install(ctx.applicationContext, uri)
                 return
             }
             val shared = if (uri.scheme == "file") {
                 FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File(uri.path!!))
             } else uri
-            val mime = mimeFor(item)
-            if (mime == APK_MIME && !ctx.packageManager.canRequestPackageInstalls()) {
-                Toast.makeText(ctx, "Aktifkan \"Izinkan dari sumber ini\", lalu buka lagi file-nya", Toast.LENGTH_LONG).show()
-                ctx.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-                return
-            }
-            val i = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(shared, mime)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(i)
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(shared, mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         } catch (e: Exception) {
-            Toast.makeText(ctx, "Gagal membuka: ${e.message}", Toast.LENGTH_LONG).show()
+            say("Tidak bisa membuka file: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
@@ -395,11 +415,6 @@ object DownloadCenter {
                 item.done = 0
                 throw e
             }
-            // APK tanpa ekstensi .apk tidak bisa di-install saat diklik
-            val ext = item.fileName.substringAfterLast('.', "").lowercase()
-            if ((ext == "" || ext == "bin") &&
-                runCatching { ZipFile(part).use { it.getEntry("AndroidManifest.xml") != null } }.getOrDefault(false)
-            ) item.fileName = item.fileName.removeSuffix(".bin") + ".apk"
             item.savedUri = publish(item, part)
             item.done = if (item.total > 0) item.total else part.length()
             part.delete()
@@ -686,8 +701,9 @@ object DownloadCenter {
         try {
             val pi = PendingIntent.getActivity(
                 app, item.id.toInt(),
-                Intent(app, MainActivity::class.java).putExtra("dl", item.id)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                Intent(app, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra(EXTRA_OPEN, item.id),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val n = NotificationCompat.Builder(app, CH_DONE)

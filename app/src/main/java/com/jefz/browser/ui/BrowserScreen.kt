@@ -15,6 +15,12 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -274,7 +280,7 @@ private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
         while (true) {
             val hex = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
             t.webView?.evaluateJavascript(searchThemeJs(black, hex), null)
-            delay(600)
+            delay(300)
         }
     }
 }
@@ -375,8 +381,15 @@ private fun AddressBar(vm: BrowserViewModel, tab: TabState?) {
     ) {
         NavButton(Icons.AutoMirrored.Filled.ArrowBack, tab?.canBack == true) { tab?.webView?.goBack() }
         NavButton(Icons.AutoMirrored.Filled.ArrowForward, tab?.canForward == true) { tab?.webView?.goForward() }
-        NavButton(if (tab?.loading == true) Icons.Default.Close else Icons.Default.Refresh, tab?.started == true) {
-            tab?.let { vm.reloadOrStop(it) }
+        val spin = remember { Animatable(0f) }
+        val scope = rememberCoroutineScope()
+        val haptic = LocalHapticFeedback.current
+        Box(Modifier.rotate(spin.value)) {
+            NavButton(if (tab?.loading == true) Icons.Default.Close else Icons.Default.Refresh, tab?.started == true) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch { spin.snapTo(0f); spin.animateTo(360f, tween(450)) }
+                tab?.let { vm.reloadOrStop(it) }
+            }
         }
         Box(
             Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp)).background(c.surface).padding(horizontal = 14.dp),
@@ -390,6 +403,9 @@ private fun AddressBar(vm: BrowserViewModel, tab: TabState?) {
             tab != null && tab.url.startsWith("http"),
             tint = if (marked) c.accent else null
         ) { tab?.let { vm.data.toggleBookmark(it.url, it.title) } }
+        if (tab != null && tab.fabAdd) {
+            NavButton(Icons.Default.Add, tint = c.accent) { vm.clickPageFab(tab) }
+        }
         MenuButton(vm)
     }
 }

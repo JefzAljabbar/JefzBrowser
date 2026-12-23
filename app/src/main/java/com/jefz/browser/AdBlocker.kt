@@ -184,33 +184,10 @@ if(!addCss()){var mo=new MutationObserver(function(){if(addCss())mo.disconnect()
 """
 
     private const val CHROME = """
-(function(){try{if(!window.chrome)window.chrome={app:{},runtime:{}};
-if(!window.Notification)window.Notification={permission:'denied',requestPermission:function(){return Promise.resolve('denied');}};
+(function(){try{
+ if(!window.chrome)window.chrome={app:{},runtime:{},csi:function(){return {};},loadTimes:function(){return {};}};
+ if(!window.Notification)window.Notification={permission:'denied',requestPermission:function(){return Promise.resolve('denied');}};
 }catch(e){}})();
-"""
-
-    // scroll di dalam halaman (web app) tidak terbaca oleh WebView, jadi dilaporkan dari JS
-    private const val SCROLL = """
-(function(){
- if(window.top!==window||window.__jzScr)return;window.__jzScr=1;
- var touching=0,last=new WeakMap(),acc=0;
- function top(v){try{JzBridge.onTouchTop(v);}catch(e){}}
- addEventListener('touchstart',function(e){
-  touching=1;var ok=(window.scrollY||0)<=0;
-  for(var n=e.target;ok&&n&&n.nodeType===1;n=n.parentElement){
-   if(n.scrollTop>0||getComputedStyle(n).touchAction==='none')ok=false;
-  }
-  top(ok);
- },{capture:true,passive:true});
- addEventListener('touchmove',function(e){if(e.defaultPrevented)top(false);},{passive:true});
- addEventListener('touchend',function(){setTimeout(function(){touching=0;},800);},{capture:true,passive:true});
- addEventListener('scroll',function(e){
-  var n=e.target;if(!touching||!n||n.nodeType!==1||n.clientHeight<innerHeight*0.5||n.scrollHeight-n.clientHeight<200)return;
-  var y=n.scrollTop,d=y-(last.has(n)?last.get(n):y);last.set(n,y);
-  acc=(d>0)===(acc>0)?acc+d:d;
-  try{if(y<=0||acc<-24)JzBridge.onBars(false);else if(acc>24)JzBridge.onBars(true);}catch(x){}
- },{capture:true,passive:true});
-})();
 """
 
     private const val DESKTOP = """
@@ -220,13 +197,19 @@ if(!window.Notification)window.Notification={permission:'denied',requestPermissi
   Object.defineProperty(Navigator.prototype,'platform',{configurable:true,get:function(){return 'Win32';}});
   Object.defineProperty(Navigator.prototype,'maxTouchPoints',{configurable:true,get:function(){return 0;}});
   var mm=window.matchMedia.bind(window);
-  window.matchMedia=function(q){return mm(String(q).replace(/\((any-)?hover:\s*hover\)|\((any-)?pointer:\s*fine\)/g,'(min-width:0px)').replace(/\((any-)?hover:\s*none\)|\((any-)?pointer:\s*coarse\)/g,'(max-width:0px)'));};
-  [window,Window.prototype,document,Document.prototype,HTMLElement.prototype].forEach(function(o){['ontouchstart','ontouchend','ontouchmove','ontouchcancel'].forEach(function(k){try{delete o[k];}catch(e){}});});
+  window.matchMedia=function(q){return mm(String(q).replace(/\((any-)?hover:\s*none\)|\((any-)?pointer:\s*coarse\)/g,'(max-width:0px)').replace(/\((any-)?hover:\s*hover\)|\((any-)?pointer:\s*fine\)/g,'(min-width:0px)'));};
  }catch(e){}
  var want='width=1280, initial-scale='+(screen.width/1280).toFixed(3)+', minimum-scale=0.1, maximum-scale=5, user-scalable=yes';
- [[screen,{width:1920,height:1080,availWidth:1920,availHeight:1040}],[window,{devicePixelRatio:1,outerWidth:1280}]].forEach(function(p){
-  Object.keys(p[1]).forEach(function(k){try{Object.defineProperty(p[0],k,{configurable:true,get:function(){return p[1][k];}});}catch(e){}});
- });
+ try{
+  var H=Math.round(screen.height*1280/screen.width);
+  [['width',1280],['availWidth',1280],['height',H],['availHeight',H]].forEach(function(p){
+   Object.defineProperty(Screen.prototype,p[0],{configurable:true,get:function(){return p[1];}});
+  });
+  [window,window.Window&&Window.prototype,Document.prototype,HTMLElement.prototype].forEach(function(o){
+   if(!o)return;['ontouchstart','ontouchmove','ontouchend','ontouchcancel'].forEach(function(k){try{delete o[k];}catch(e){}});
+  });
+  window.TouchEvent=undefined;
+ }catch(e){}
  function fix(){
   var l=document.querySelectorAll('meta[name="viewport"]');
   if(!l.length&&document.head){var m=document.createElement('meta');m.name='viewport';m.content=want;document.head.appendChild(m);return;}
@@ -237,12 +220,60 @@ if(!window.Notification)window.Notification={permission:'denied',requestPermissi
 })();
 """
 
+    private const val SCROLL = """
+(function(){
+ if(window.top!==window||window.__jzScroll)return;window.__jzScroll=1;
+ var last=new WeakMap(),acc=0,until=0,hidden=null;
+ function bars(h){if(h!==hidden&&window.JzBridge){hidden=h;JzBridge.onBars(h);}}
+ function canPull(t){
+  if(t&&t.nodeType!==1)t=t.parentElement;
+  for(;t&&t!==document.body&&t!==document.documentElement;t=t.parentElement){
+   if(t.scrollTop>0||/^(CANVAS|INPUT|TEXTAREA)$/.test(t.tagName)||getComputedStyle(t).touchAction==='none')return false;
+  }
+  var d=document.scrollingElement;return !d||d.scrollTop<=0;
+ }
+ function active(){until=Date.now()+1500;}
+ window.addEventListener('touchstart',function(e){
+  active();hidden=null;
+  if(window.JzBridge)JzBridge.onTouchTop(canPull(e.composedPath()[0]));
+ },{capture:true,passive:true});
+ window.addEventListener('touchmove',function(e){
+  active();if(e.defaultPrevented&&window.JzBridge)JzBridge.onTouchTop(false);
+ },{passive:true});
+ window.addEventListener('touchend',active,{capture:true,passive:true});
+ document.addEventListener('scroll',function(e){
+  var el=e.target===document?document.scrollingElement:e.target;
+  if(!el||el.clientHeight<innerHeight*0.5)return;
+  var y=el.scrollTop,p=last.has(el)?last.get(el):y;last.set(el,y);
+  if(Date.now()>until)return;
+  if(y<=0){acc=0;bars(false);return;}
+  var d=y-p;acc=(d>0)===(acc>0)?acc+d:d;
+  if(acc>24&&el.scrollHeight-el.clientHeight>200)bars(true);else if(acc<-24)bars(false);
+ },{capture:true,passive:true});
+})();
+"""
+
+    /** Khusus situs Jefz: tombol + melayang dipindah ke address bar. */
+    private const val JEFZ_FAB = """
+(function(){
+ if(window.top!==window||location.hostname!=='jefz.vercel.app'||window.__jzFab)return;window.__jzFab=1;
+ var st=null;
+ setInterval(function(){
+  var w=document.getElementById('notesFabWrap'),b=document.getElementById('fabAddNote');
+  if(!window.JzBridge)return;
+  if(b&&!st){st=document.createElement('style');st.textContent='#fabAddNote{visibility:hidden!important;pointer-events:none!important}';document.head.appendChild(st);}
+  JzBridge.onFab(!!(b&&w&&w.getClientRects().length));
+ },400);
+})();
+"""
+
     fun build(blockAds: Boolean, antiDetect: Boolean, blockPopups: Boolean, desktop: Boolean): String {
         val sb = StringBuilder()
         sb.append(CHROME).append('\n')
-        sb.append(SCROLL).append('\n')
         if (desktop) sb.append(DESKTOP).append('\n')
         sb.append(CAPTURE).append('\n')
+        sb.append(SCROLL).append('\n')
+        sb.append(JEFZ_FAB).append('\n')
         if (blockPopups) sb.append(POPUP).append('\n')
         if (blockAds) {
             sb.append("(function(){var CSS=").append(JSONObject.quote(CSS)).append(";").append(COSMETIC).append("})();\n")
