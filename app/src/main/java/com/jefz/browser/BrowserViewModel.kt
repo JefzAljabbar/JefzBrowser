@@ -299,6 +299,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun handleIntent(i: Intent?) {
+        val id = i?.getLongExtra("dl", -1L) ?: -1L
+        if (id >= 0) {
+            i?.removeExtra("dl")
+            screen = Screen.DOWNLOADS
+            DownloadCenter.items.firstOrNull { it.id == id && it.state == DlState.DONE }
+                ?.let { DownloadCenter.open(activity ?: return, it) }
+            return
+        }
         val u = i?.data ?: return
         if (i.action == Intent.ACTION_VIEW && (u.scheme == "http" || u.scheme == "https")) newTab(u.toString())
     }
@@ -417,8 +425,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reloadOrStop(tab: TabState) {
-        val wv = tab.webView ?: return
-        if (tab.loading) {
+        val wv = tab.webView
+        if (tab.loading && wv != null) {
             wv.stopLoading()
             tab.loading = false
         } else {
@@ -427,9 +435,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reload(tab: TabState) {
-        val wv = tab.webView ?: return
         tab.loading = true
         tab.progress = 10
+        val wv = tab.webView
+        if (wv == null) {
+            webViewFor(tab)
+            tab.reloadKey++
+            return
+        }
+        wv.stopLoading()
         if (wv.title == ERROR_TITLE && tab.url.startsWith("http")) wv.loadUrl(tab.url) else wv.reload()
     }
 
@@ -793,6 +807,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     inner class Bridge(val tab: TabState) {
+        @JavascriptInterface
+        fun onTouchTop(top: Boolean) {
+            mainHandler.post { (tab.webView as? JefzWebView)?.pageAtTop = top }
+        }
+
+        @JavascriptInterface
+        fun onBars(hide: Boolean) {
+            mainHandler.post { tab.barsHidden = hide }
+        }
+
         @JavascriptInterface
         fun onLogin(host: String, user: String, pass: String) {
             mainHandler.post {

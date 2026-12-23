@@ -16,7 +16,7 @@ class JefzWebView(context: Context) : WebView(context) {
     private var startX = 0f
     private var startY = 0f
     private var atTop = false
-    private var overTop = false
+    var pageAtTop = true
     private var pull = 0f
     private var acc = 0
 
@@ -27,19 +27,19 @@ class JefzWebView(context: Context) : WebView(context) {
                 startX = event.rawX
                 startY = event.rawY
                 atTop = scrollY == 0
-                overTop = false
+                pageAtTop = true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 atTop = false
                 setPull(0f)
             }
-            MotionEvent.ACTION_MOVE -> if (atTop && overTop) {
+            MotionEvent.ACTION_MOVE -> if (atTop && pageAtTop) {
                 val dy = event.rawY - startY
                 val dx = abs(event.rawX - startX)
                 setPull(if (dy > dx) (dy / (140 * dp)).coerceAtMost(1.2f) else 0f)
             }
             MotionEvent.ACTION_UP -> {
-                if (pull >= 1f) onRefresh()
+                if (pull >= 1f && pageAtTop) onRefresh()
                 setPull(0f)
             }
             MotionEvent.ACTION_CANCEL -> setPull(0f)
@@ -51,12 +51,6 @@ class JefzWebView(context: Context) : WebView(context) {
         if (v == pull) return
         pull = v
         onPull(v)
-    }
-
-    // hanya terpanggil kalau halaman utama benar-benar mentok, bukan kotak scroll di dalam halaman
-    override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
-        super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
-        if (clampedY && scrollY <= 0) overTop = true
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {

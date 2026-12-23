@@ -184,7 +184,33 @@ if(!addCss()){var mo=new MutationObserver(function(){if(addCss())mo.disconnect()
 """
 
     private const val CHROME = """
-(function(){try{if(!window.chrome)window.chrome={app:{},runtime:{}};}catch(e){}})();
+(function(){try{if(!window.chrome)window.chrome={app:{},runtime:{}};
+if(!window.Notification)window.Notification={permission:'denied',requestPermission:function(){return Promise.resolve('denied');}};
+}catch(e){}})();
+"""
+
+    // scroll di dalam halaman (web app) tidak terbaca oleh WebView, jadi dilaporkan dari JS
+    private const val SCROLL = """
+(function(){
+ if(window.top!==window||window.__jzScr)return;window.__jzScr=1;
+ var touching=0,last=new WeakMap(),acc=0;
+ function top(v){try{JzBridge.onTouchTop(v);}catch(e){}}
+ addEventListener('touchstart',function(e){
+  touching=1;var ok=(window.scrollY||0)<=0;
+  for(var n=e.target;ok&&n&&n.nodeType===1;n=n.parentElement){
+   if(n.scrollTop>0||getComputedStyle(n).touchAction==='none')ok=false;
+  }
+  top(ok);
+ },{capture:true,passive:true});
+ addEventListener('touchmove',function(e){if(e.defaultPrevented)top(false);},{passive:true});
+ addEventListener('touchend',function(){setTimeout(function(){touching=0;},800);},{capture:true,passive:true});
+ addEventListener('scroll',function(e){
+  var n=e.target;if(!touching||!n||n.nodeType!==1||n.clientHeight<innerHeight*0.5||n.scrollHeight-n.clientHeight<200)return;
+  var y=n.scrollTop,d=y-(last.has(n)?last.get(n):y);last.set(n,y);
+  acc=(d>0)===(acc>0)?acc+d:d;
+  try{if(y<=0||acc<-24)JzBridge.onBars(false);else if(acc>24)JzBridge.onBars(true);}catch(x){}
+ },{capture:true,passive:true});
+})();
 """
 
     private const val DESKTOP = """
@@ -194,9 +220,13 @@ if(!addCss()){var mo=new MutationObserver(function(){if(addCss())mo.disconnect()
   Object.defineProperty(Navigator.prototype,'platform',{configurable:true,get:function(){return 'Win32';}});
   Object.defineProperty(Navigator.prototype,'maxTouchPoints',{configurable:true,get:function(){return 0;}});
   var mm=window.matchMedia.bind(window);
-  window.matchMedia=function(q){return mm(String(q).replace(/\((any-)?hover:\s*hover\)|\((any-)?pointer:\s*fine\)/g,'(min-width:0px)'));};
+  window.matchMedia=function(q){return mm(String(q).replace(/\((any-)?hover:\s*hover\)|\((any-)?pointer:\s*fine\)/g,'(min-width:0px)').replace(/\((any-)?hover:\s*none\)|\((any-)?pointer:\s*coarse\)/g,'(max-width:0px)'));};
+  [window,Window.prototype,document,Document.prototype,HTMLElement.prototype].forEach(function(o){['ontouchstart','ontouchend','ontouchmove','ontouchcancel'].forEach(function(k){try{delete o[k];}catch(e){}});});
  }catch(e){}
  var want='width=1280, initial-scale='+(screen.width/1280).toFixed(3)+', minimum-scale=0.1, maximum-scale=5, user-scalable=yes';
+ [[screen,{width:1920,height:1080,availWidth:1920,availHeight:1040}],[window,{devicePixelRatio:1,outerWidth:1280}]].forEach(function(p){
+  Object.keys(p[1]).forEach(function(k){try{Object.defineProperty(p[0],k,{configurable:true,get:function(){return p[1][k];}});}catch(e){}});
+ });
  function fix(){
   var l=document.querySelectorAll('meta[name="viewport"]');
   if(!l.length&&document.head){var m=document.createElement('meta');m.name='viewport';m.content=want;document.head.appendChild(m);return;}
@@ -210,6 +240,7 @@ if(!addCss()){var mo=new MutationObserver(function(){if(addCss())mo.disconnect()
     fun build(blockAds: Boolean, antiDetect: Boolean, blockPopups: Boolean, desktop: Boolean): String {
         val sb = StringBuilder()
         sb.append(CHROME).append('\n')
+        sb.append(SCROLL).append('\n')
         if (desktop) sb.append(DESKTOP).append('\n')
         sb.append(CAPTURE).append('\n')
         if (blockPopups) sb.append(POPUP).append('\n')
