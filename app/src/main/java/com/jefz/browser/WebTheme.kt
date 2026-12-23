@@ -329,7 +329,7 @@ var css=s.pad?'html{padding-top:'+s.h+'px!important;padding-bottom:'+s.nv+'px!im
  +'[data-jz-bot=s]{bottom:calc(var(--jz-ob,0px) + '+s.nv+'px)!important}'
  +glass('jz-glass','top','var(--jz-top)','to bottom')
  +(s.nv?glass('jz-nav','bottom',s.nv+'px','to top'):'#jz-nav{display:none!important}')
- +(clear?'#jz-glass,#jz-nav{display:none!important}':'')
+ +(clear&&!window.__jzL?'#jz-glass,#jz-nav{display:none!important}':'')
  :'#jz-glass,#jz-nav{display:none!important}';
 if(s.st.textContent!==css)s.st.textContent=css;
 if(window.JzBridge&&JzBridge.onInset)JzBridge.onInset(s.pad);

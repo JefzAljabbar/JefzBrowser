@@ -1,5 +1,6 @@
 package com.jefz.browser.ui
 
+import com.jefz.browser.liquidPageJs
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -338,13 +339,7 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
-            (wv as? JefzWebView)?.let {
-                it.headerMax = headerPx.toFloat()
-                it.clipHeader = glass && tab.padded
-                it.clipStatus = statusPx
-                it.clipNav = navPx
-                it.invalidate()
-            }
+            (wv as? JefzWebView)?.headerMax = headerPx.toFloat()
             if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
                 frame.removeAllViews()
                 (wv.parent as? ViewGroup)?.removeView(wv)
@@ -358,15 +353,29 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
         onRelease = { it.removeAllViews() }
     )
     val dark = LocalJefz.current.isDark
-    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx, navPx, dark) {
+    LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx, navPx, dark, glass) {
         while (true) {
-            tab.webView?.let { if (it.width > 0) it.evaluateJavascript(insetJs(headerPx, statusPx, navPx, it.width, dark), null) }
+            tab.webView?.let {
+                if (it.width > 0) {
+                    if (glass) it.evaluateJavascript(liquidPageJs(Liquid.hue(), it.width, it.resources.displayMetrics.density, headerPills(it, tab, headerPx)), null)
+                    it.evaluateJavascript(insetJs(headerPx, statusPx, navPx, it.width, dark), null)
+                }
+            }
             delay(250)
         }
     }
     Box(Modifier.padding(top = if (tab.padded) with(LocalDensity.current) { headerPx.toDp() } else 0.dp)) {
         PullIndicator(tab.pull)
     }
+}
+
+/** Kotak kaca address bar, supaya ikut digambar latar di dalam halaman. */
+private fun headerPills(wv: android.view.View, tab: TabState, headerPx: Int): String {
+    val at = IntArray(2)
+    wv.getLocationInWindow(at)
+    return Liquid.boxes.values
+        .filter { it.size == 5 && it[4] > 0f && it[2] > 0f && it[1] - at[1] + it[3] <= headerPx + 8 }
+        .joinToString(";") { "${it[0] - at[0]},${it[1] - at[1] + tab.header},${it[2]},${it[3]}" }
 }
 
 @Composable

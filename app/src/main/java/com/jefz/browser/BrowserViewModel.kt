@@ -674,6 +674,12 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.padded = true
             tab.glassSite = false
             (view as? JefzWebView)?.setCards("")
+            // Liquid: sembunyikan sampai theme terpasang, supaya latar bawaan web tidak berkedip
+            if (settings.appTheme == AppTheme.LIQUID && url?.startsWith("http") == true) {
+                view.alpha = 0.01f
+                mainHandler.removeCallbacksAndMessages(view)
+                mainHandler.postAtTime({ view.alpha = 1f }, view, SystemClock.uptimeMillis() + 5000)
+            } else view.alpha = 1f
             tab.fabAdd = false
             tab.pull = 0f
             if (url != null && url.startsWith("http")) {
@@ -687,6 +693,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         override fun onPageFinished(view: WebView, url: String?) {
             tab.loading = false
             tab.progress = 100
+            mainHandler.postAtTime({ view.alpha = 1f }, view, SystemClock.uptimeMillis() + 3200)
             tab.popupInit = false
             lastFinish = SystemClock.elapsedRealtime()
             nav(view)
@@ -828,7 +835,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
         @JavascriptInterface
         fun onGlass(on: Boolean) {
-            mainHandler.post { tab.glassSite = on && settings.appTheme == AppTheme.LIQUID }
+            mainHandler.post {
+                tab.glassSite = on && settings.appTheme == AppTheme.LIQUID
+                if (!on) tab.webView?.alpha = 1f
+            }
+        }
+
+        @JavascriptInterface
+        fun onReady() {
+            mainHandler.post { tab.webView?.alpha = 1f }
         }
 
         @JavascriptInterface
