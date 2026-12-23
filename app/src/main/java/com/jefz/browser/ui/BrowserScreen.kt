@@ -338,7 +338,13 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
-            (wv as? JefzWebView)?.headerMax = headerPx.toFloat()
+            (wv as? JefzWebView)?.let {
+                it.headerMax = headerPx.toFloat()
+                it.clipHeader = glass && tab.padded
+                it.clipStatus = statusPx
+                it.clipNav = navPx
+                it.invalidate()
+            }
             if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
                 frame.removeAllViews()
                 (wv.parent as? ViewGroup)?.removeView(wv)

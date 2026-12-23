@@ -2,6 +2,7 @@ package com.jefz.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.ViewTreeObserver
 import com.jefz.browser.ui.Liquid
@@ -28,12 +29,24 @@ class JefzWebView(context: Context) : WebView(context) {
     private var overTop = false
     private var pull = 0f
 
+    // ---- halaman tembus (Liquid): isi tidak digambar di belakang header & navigation bar
+    var clipHeader = false
+    var clipStatus = 0
+    var clipNav = 0
+
+    private fun clipZones() {
+        clipBounds = if (!clipHeader) null else {
+            val top = maxOf(headerMax - getHeader(), clipStatus.toFloat()).toInt()
+            Rect(0, top, width, height - clipNav)
+        }
+    }
+
     // ---- card halaman search (koordinat CSS dokumen: x, y, lebar, tinggi)
     private var cardRects: List<FloatArray> = emptyList()
     private var cssWidth = 0f
     private val cardKeys = ArrayList<Any>()
     private val at = IntArray(2)
-    private val syncCards = ViewTreeObserver.OnPreDrawListener { placeCards(); true }
+    private val syncCards = ViewTreeObserver.OnPreDrawListener { clipZones(); placeCards(); true }
 
     fun setCards(data: String) {
         cssWidth = data.substringBefore('|').toFloatOrNull() ?: 0f
