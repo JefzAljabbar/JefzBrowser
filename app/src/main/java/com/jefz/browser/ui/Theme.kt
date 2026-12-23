@@ -101,11 +101,21 @@ fun JefzTheme(theme: AppTheme, content: @Composable () -> Unit) {
             )
         }
     }
-    val scheme = if (colors.isDark) {
-        darkColorScheme(primary = Color(0xFF8AB4F8), background = colors.bg, surface = colors.surface, onSurface = colors.text, onBackground = colors.text)
-    } else {
-        lightColorScheme(primary = Color(0xFF1A73E8), background = colors.bg, surface = colors.surface, onSurface = colors.text, onBackground = colors.text)
-    }
+    // Semua komponen Material (dialog, switch, radio, input, menu) ikut warna theme.
+    // Pakai `goal` (bukan accent animasi) supaya tidak recompose tiap frame.
+    val base = if (colors.isDark) darkColorScheme() else lightColorScheme()
+    val scheme = base.copy(
+        primary = goal, onPrimary = colors.onAccent, secondary = goal, tertiary = goal,
+        primaryContainer = colors.surfaceHigh, onPrimaryContainer = colors.text,
+        secondaryContainer = colors.surfaceHigh, onSecondaryContainer = colors.text,
+        background = colors.bg, onBackground = colors.text,
+        surface = colors.surface, onSurface = colors.text,
+        surfaceVariant = colors.surfaceHigh, onSurfaceVariant = colors.subtext,
+        surfaceContainerLowest = colors.surface, surfaceContainerLow = colors.surfaceHigh,
+        surfaceContainer = colors.surfaceHigh, surfaceContainerHigh = colors.surfaceHigh,
+        surfaceContainerHighest = colors.surfaceHigh, surfaceTint = goal,
+        outline = colors.outline, outlineVariant = colors.outline
+    )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalJefz provides colors, LocalContentColor provides colors.text) {
             content()

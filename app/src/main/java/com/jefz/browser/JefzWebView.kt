@@ -22,12 +22,21 @@ class JefzWebView(context: Context) : WebView(context) {
     private var atTop = false
     private var overTop = false
     private var pull = 0f
-    private var acc = 0
-    private var mutedUntil = 0L
+    private var lastY = 0f
+    private var acc = 0f
+    private var lastToggle = 0L
 
-    /** Abaikan scroll buatan sendiri saat ukuran WebView berubah. */
-    fun muteScroll() {
-        mutedUntil = android.os.SystemClock.uptimeMillis() + 350
+    // Arah diambil dari gerak JARI, bukan posisi scroll, jadi perubahan ukuran WebView
+    // tidak bisa memicu show/hide balik (sumber getar).
+    private fun trackBars(y: Float) {
+        val d = lastY - y
+        lastY = y
+        acc = if ((d > 0) == (acc > 0)) acc + d else d
+        val now = android.os.SystemClock.uptimeMillis()
+        if (abs(acc) < 32 * dp || now - lastToggle < 300) return
+        onBars(acc > 0)
+        acc = 0f
+        lastToggle = now
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -36,6 +45,8 @@ class JefzWebView(context: Context) : WebView(context) {
             MotionEvent.ACTION_DOWN -> {
                 startX = event.rawX
                 startY = event.rawY
+                lastY = event.rawY
+                acc = 0f
                 atTop = scrollY == 0
                 overTop = false
                 domCanPull = null
@@ -44,10 +55,13 @@ class JefzWebView(context: Context) : WebView(context) {
                 atTop = false
                 setPull(0f)
             }
-            MotionEvent.ACTION_MOVE -> if (atTop && (domCanPull ?: overTop)) {
+            MotionEvent.ACTION_MOVE -> {
+              if (event.pointerCount == 1 && abs(event.rawY - startY) > abs(event.rawX - startX)) trackBars(event.rawY)
+              if (atTop && (domCanPull ?: overTop)) {
                 val dy = event.rawY - startY
                 val dx = abs(event.rawX - startX)
                 setPull(if (dy > dx) (dy / (140 * dp)).coerceAtMost(1.2f) else 0f)
+              }
             }
             MotionEvent.ACTION_UP -> {
                 if (pull >= 1f) onRefresh()
@@ -68,22 +82,5 @@ class JefzWebView(context: Context) : WebView(context) {
     override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
         super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
         if (clampedY && scrollY <= 0) overTop = true
-    }
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        if (android.os.SystemClock.uptimeMillis() < mutedUntil) {
-            acc = 0
-            return
-        }
-        if (t <= 0) {
-            acc = 0
-            onBars(false)
-            return
-        }
-        val d = t - oldt
-        acc = if ((d > 0) == (acc > 0)) acc + d else d
-        if (acc > 24 * dp && computeVerticalScrollRange() - height > 200 * dp) onBars(true)
-        else if (acc < -24 * dp) onBars(false)
     }
 }

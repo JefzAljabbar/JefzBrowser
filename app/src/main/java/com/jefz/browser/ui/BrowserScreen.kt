@@ -98,6 +98,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -161,15 +162,20 @@ fun BrowserRoot(vm: BrowserViewModel) {
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
             if (vm.settings.appTheme == AppTheme.LIQUID) LiquidBackground()
-            when (vm.screen) {
-                Screen.BROWSER -> BrowserMain(vm)
-                Screen.TABS -> TabsScreen(vm)
-                Screen.DOWNLOADS -> DownloadsScreen(vm)
-                Screen.HISTORY -> HistoryScreen(vm)
-                Screen.BOOKMARKS -> BookmarksScreen(vm)
-                Screen.PASSWORDS -> PasswordsScreen(vm)
-                Screen.SETTINGS -> SettingsScreen(vm)
+            // Ada popup/menu/dialog: isi di belakang diburamkan supaya fokus ke card.
+            val popup = vm.menuOpen || vm.jsDialog != null || vm.pendingCred != null || vm.ctxMenu != null
+            Box(if (popup) Modifier.fillMaxSize().blur(18.dp) else Modifier.fillMaxSize()) {
+                when (vm.screen) {
+                    Screen.BROWSER -> BrowserMain(vm)
+                    Screen.TABS -> TabsScreen(vm)
+                    Screen.DOWNLOADS -> DownloadsScreen(vm)
+                    Screen.HISTORY -> HistoryScreen(vm)
+                    Screen.BOOKMARKS -> BookmarksScreen(vm)
+                    Screen.PASSWORDS -> PasswordsScreen(vm)
+                    Screen.SETTINGS -> SettingsScreen(vm)
+                }
             }
+            if (popup) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
             AppDialogs(vm)
             vm.customView?.let { cv -> FullscreenCustom(cv) }
         }
@@ -205,32 +211,18 @@ private fun BrowserMain(vm: BrowserViewModel) {
     val fullPx = statusPx + tabsPx + headerPx
     val web = tab != null && tab.started
     val hidden = web && tab!!.barsHidden && !vm.menuOpen
-    val bleed = hidden && tab!!.bleed
 
-    // Halaman digeser sebesar tinggi header supaya isinya tidak meloncat saat ukuran berubah.
-    LaunchedEffect(tab?.id, hidden) {
-        val t = tab ?: return@LaunchedEffect
-        val wv = t.webView as? JefzWebView ?: return@LaunchedEffect
-        val want = hidden && wv.scrollY > fullPx
-        if (want == t.bleed) return@LaunchedEffect
-        wv.muteScroll()
-        t.bleed = want
-        wv.scrollTo(wv.scrollX, (wv.scrollY + if (want) -fullPx else fullPx).coerceAtLeast(0))
-    }
-    StatusLens(tab, bleed, statusPx + tabsPx)
-    SearchTheme(vm, tab)
-
-    val top = with(density) { (if (bleed) 0 else if (hidden) statusPx + tabsPx else fullPx).toDp() }
+    val top = with(density) { (if (hidden) statusPx + tabsPx else fullPx).toDp() }
     Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         Box(Modifier.fillMaxSize().padding(top = top)) {
             if (tab == null || !tab.started) StartPage(vm) else WebArea(vm, tab)
         }
         Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().background(if (bleed) Color(0x55000000) else c.surface)) {
+            Column(Modifier.fillMaxWidth().background(c.surface)) {
                 Spacer(Modifier.height(with(density) { statusPx.toDp() }))
                 TabStrip(vm)
             }
-            AnimatedVisibility(!hidden, enter = expandVertically(), exit = shrinkVertically()) {
+            if (!hidden) {
                 Column(Modifier.fillMaxWidth().background(c.bg)) {
                     AddressBar(vm, tab)
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -246,17 +238,6 @@ private fun BrowserMain(vm: BrowserViewModel) {
                 }
             }
         }
-    }
-}
-
-/** Kaca blur + refraksi di atas halaman, tepat di bawah statusBar dan Tab. */
-@Composable
-private fun StatusLens(tab: TabState?, on: Boolean, heightPx: Int) {
-    val c = LocalJefz.current
-    val rgb = if (c.bg.alpha == 0f) 0x08050C else c.bg.toArgb() and 0xFFFFFF
-    LaunchedEffect(tab?.id, on, tab?.url, tab?.loading) {
-        val wv = tab?.webView ?: return@LaunchedEffect
-        wv.evaluateJavascript(statusLensJs(on, heightPx, wv.width, rgb), null)
     }
 }
 
