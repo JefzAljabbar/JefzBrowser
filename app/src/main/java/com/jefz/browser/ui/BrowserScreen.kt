@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import com.jefz.browser.JefzWebView
+import com.jefz.browser.statusLensJs
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -157,6 +160,7 @@ fun BrowserRoot(vm: BrowserViewModel) {
         BackHandler(enabled = vm.canHandleBack) { vm.onBack() }
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
+            if (vm.settings.appTheme == AppTheme.LIQUID) LiquidBackground()
             when (vm.screen) {
                 Screen.BROWSER -> BrowserMain(vm)
                 Screen.TABS -> TabsScreen(vm)
@@ -194,28 +198,65 @@ private fun FullscreenCustom(cv: android.view.View) {
 private fun BrowserMain(vm: BrowserViewModel) {
     val c = LocalJefz.current
     val tab = vm.activeTab
-    StatusBarAutoHide(tab?.started == true && tab.barsHidden)
+    val density = LocalDensity.current
+    val statusPx = WindowInsets.statusBars.union(WindowInsets.displayCutout).getTop(density)
+    val tabsPx = with(density) { 42.dp.roundToPx() }
+    val headerPx = with(density) { 48.dp.roundToPx() }
+    val fullPx = statusPx + tabsPx + headerPx
+    val web = tab != null && tab.started
+    val hidden = web && tab!!.barsHidden && !vm.menuOpen
+    val bleed = hidden && tab!!.bleed
+
+    // Halaman digeser sebesar tinggi header supaya isinya tidak meloncat saat ukuran berubah.
+    LaunchedEffect(tab?.id, hidden) {
+        val t = tab ?: return@LaunchedEffect
+        val wv = t.webView as? JefzWebView ?: return@LaunchedEffect
+        val want = hidden && wv.scrollY > fullPx
+        if (want == t.bleed) return@LaunchedEffect
+        wv.muteScroll()
+        t.bleed = want
+        wv.scrollTo(wv.scrollX, (wv.scrollY + if (want) -fullPx else fullPx).coerceAtLeast(0))
+    }
+    StatusLens(tab, bleed, statusPx + tabsPx)
     SearchTheme(vm, tab)
-    Column(
-        Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top))
-            .navigationBarsPadding().imePadding()
-    ) {
-        TabStrip(vm)
-        AddressBar(vm, tab)
-        Box(Modifier.fillMaxWidth().height(2.dp)) {
-            if (tab != null && tab.loading) {
-                LinearProgressIndicator(
-                    progress = { tab.progress / 100f },
-                    modifier = Modifier.fillMaxSize(),
-                    color = c.accent,
-                    trackColor = Color.Transparent
-                )
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+
+    val top = with(density) { (if (bleed) 0 else if (hidden) statusPx + tabsPx else fullPx).toDp() }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+        Box(Modifier.fillMaxSize().padding(top = top)) {
             if (tab == null || !tab.started) StartPage(vm) else WebArea(vm, tab)
         }
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().background(if (bleed) Color(0x55000000) else c.surface)) {
+                Spacer(Modifier.height(with(density) { statusPx.toDp() }))
+                TabStrip(vm)
+            }
+            AnimatedVisibility(!hidden, enter = expandVertically(), exit = shrinkVertically()) {
+                Column(Modifier.fillMaxWidth().background(c.bg)) {
+                    AddressBar(vm, tab)
+                    Box(Modifier.fillMaxWidth().height(2.dp)) {
+                        if (tab != null && tab.loading) {
+                            LinearProgressIndicator(
+                                progress = { tab.progress / 100f },
+                                modifier = Modifier.fillMaxSize(),
+                                color = c.accent,
+                                trackColor = Color.Transparent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Kaca blur + refraksi di atas halaman, tepat di bawah statusBar dan Tab. */
+@Composable
+private fun StatusLens(tab: TabState?, on: Boolean, heightPx: Int) {
+    val c = LocalJefz.current
+    val rgb = if (c.bg.alpha == 0f) 0x08050C else c.bg.toArgb() and 0xFFFFFF
+    LaunchedEffect(tab?.id, on, tab?.url, tab?.loading) {
+        val wv = tab?.webView ?: return@LaunchedEffect
+        wv.evaluateJavascript(statusLensJs(on, heightPx, wv.width, rgb), null)
     }
 }
 
@@ -256,24 +297,11 @@ private fun PullIndicator(pull: Float) {
     }
 }
 
-@Composable
-private fun StatusBarAutoHide(hide: Boolean) {
-    val activity = LocalContext.current as ComponentActivity
-    DisposableEffect(hide) {
-        val ctrl = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        if (hide) {
-            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            ctrl.hide(WindowInsetsCompat.Type.statusBars())
-        }
-        onDispose { ctrl.show(WindowInsetsCompat.Type.statusBars()) }
-    }
-}
-
 /** Samakan warna halaman hasil pencarian dengan theme & accent aplikasi. */
 @Composable
 private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
     val c = LocalJefz.current
-    val black = vm.settings.appTheme == AppTheme.BLACK
+    val black = vm.settings.appTheme == AppTheme.BLACK || vm.settings.appTheme == AppTheme.LIQUID
     LaunchedEffect(tab?.id, tab?.url, tab?.reloadKey, black, c) {
         val t = tab ?: return@LaunchedEffect
         if (!isSearchPage(t.url)) return@LaunchedEffect
@@ -295,7 +323,7 @@ private fun TabStrip(vm: BrowserViewModel) {
         if (i >= 0) listState.animateScrollToItem(i)
     }
     Row(
-        Modifier.fillMaxWidth().height(42.dp).background(c.surface).padding(top = 4.dp),
+        Modifier.fillMaxWidth().height(42.dp).padding(top = 4.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         LazyRow(
@@ -328,7 +356,7 @@ private fun TabChip(vm: BrowserViewModel, t: TabState, active: Boolean) {
     Row(
         Modifier.height(38.dp).width(if (t.pinned) 46.dp else 150.dp)
             .clip(shape)
-            .background(if (active) c.bg else c.surfaceHigh)
+            .background(if (c.bg.alpha == 0f) Color.White.copy(alpha = if (active) 0.12f else 0.05f) else if (active) c.bg else c.surfaceHigh)
             .drawBehind {
                 if (active) drawRect(c.accent, topLeft = androidx.compose.ui.geometry.Offset(0f, 0f), size = Size(size.width, 2.dp.toPx()))
             }
@@ -376,7 +404,8 @@ private fun NavButton(icon: ImageVector, enabled: Boolean = true, tint: Color? =
 private fun AddressBar(vm: BrowserViewModel, tab: TabState?) {
     val c = LocalJefz.current
     Row(
-        Modifier.fillMaxWidth().background(c.bg).padding(horizontal = 4.dp, vertical = 4.dp),
+        (if (c.bg.alpha == 0f) Modifier.fillMaxWidth().padding(horizontal = 6.dp).liquidGlass(23.dp)
+            else Modifier.fillMaxWidth().background(c.bg)).padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavButton(Icons.AutoMirrored.Filled.ArrowBack, tab?.canBack == true) { tab?.webView?.goBack() }
@@ -454,8 +483,13 @@ private fun StartPage(vm: BrowserViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(36.dp))
-        Text("Jefz", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = c.accent)
-        Text("Browser cepat • tanpa iklan", color = c.subtext, fontSize = 14.sp)
+        Column(
+            if (c.bg.alpha == 0f) Modifier.fillMaxWidth().liquidGlass(28.dp, thick = true).padding(vertical = 24.dp) else Modifier,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Jefz", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = c.accent)
+            Text("Browser cepat • tanpa iklan", color = c.subtext, fontSize = 14.sp)
+        }
         Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Tile("WhatsApp", Icons.Default.Phone) { vm.openSite(WA_URL, desktop = true) }
@@ -485,7 +519,9 @@ private fun StartPage(vm: BrowserViewModel) {
 private fun Tile(label: String, icon: ImageVector, onClick: () -> Unit) {
     val c = LocalJefz.current
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(4.dp),
+        Modifier.width(76.dp).clip(RoundedCornerShape(20.dp))
+            .then(if (c.bg.alpha == 0f) Modifier.cardGlass(20.dp) else Modifier)
+            .clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.size(52.dp).clip(CircleShape).background(c.surfaceHigh), contentAlignment = Alignment.Center) {

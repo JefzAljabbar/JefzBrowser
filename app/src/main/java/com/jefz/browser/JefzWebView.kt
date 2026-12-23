@@ -23,6 +23,12 @@ class JefzWebView(context: Context) : WebView(context) {
     private var overTop = false
     private var pull = 0f
     private var acc = 0
+    private var mutedUntil = 0L
+
+    /** Abaikan scroll buatan sendiri saat ukuran WebView berubah. */
+    fun muteScroll() {
+        mutedUntil = android.os.SystemClock.uptimeMillis() + 350
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -66,6 +72,10 @@ class JefzWebView(context: Context) : WebView(context) {
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
+        if (android.os.SystemClock.uptimeMillis() < mutedUntil) {
+            acc = 0
+            return
+        }
         if (t <= 0) {
             acc = 0
             onBars(false)

@@ -58,6 +58,9 @@ private fun brightAccent(hue: Float): Color {
 fun JefzTheme(theme: AppTheme, content: @Composable () -> Unit) {
     var target by remember { mutableStateOf(brightAccent(Random.nextFloat() * 360f)) }
     LaunchedEffect(theme) {
+        if (theme == AppTheme.LIQUID) {
+            while (true) { target = Liquid.accent(); delay(1500) }
+        }
         if (theme == AppTheme.BLACK) {
             var hue = Random.nextFloat() * 360f
             while (true) {
@@ -70,7 +73,7 @@ fun JefzTheme(theme: AppTheme, content: @Composable () -> Unit) {
     val goal = when (theme) {
         AppTheme.DARK -> Color(0xFF8AB4F8)
         AppTheme.WHITE -> Color(0xFF1A73E8)
-        AppTheme.BLACK -> target
+        AppTheme.BLACK, AppTheme.LIQUID -> target
     }
     val accentState = animateColorAsState(goal, tween(8000, easing = LinearEasing), label = "accent")
 
@@ -79,6 +82,11 @@ fun JefzTheme(theme: AppTheme, content: @Composable () -> Unit) {
             AppTheme.BLACK -> JefzColors(
                 bg = Color(0xFF000000), surface = Color(0xFF0C0C0E), surfaceHigh = Color(0xFF1A1A1F),
                 text = Color(0xFFF2F2F5), subtext = Color(0xFFA0A0AA), outline = Color(0xFF2C2C33),
+                onAccent = Color.Black, isDark = true, accentState = accentState
+            )
+            AppTheme.LIQUID -> JefzColors(
+                bg = Color.Transparent, surface = Color(0x6B000000), surfaceHigh = Color(0xEB15101C),
+                text = Color(0xFFE6E4EA), subtext = Color(0xFF9D97A8), outline = Color(0x29FFFFFF),
                 onAccent = Color.Black, isDark = true, accentState = accentState
             )
             AppTheme.DARK -> JefzColors(

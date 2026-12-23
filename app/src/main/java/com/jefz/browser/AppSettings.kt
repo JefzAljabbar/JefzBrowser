@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class AppTheme(val label: String) { BLACK("Black"), DARK("Dark"), WHITE("White") }
+enum class AppTheme(val label: String) { BLACK("Black"), DARK("Dark"), WHITE("White"), LIQUID("Liquid Glass") }
 
 class Pref<T : Any>(private val sp: SharedPreferences, private val key: String, default: T) {
     var value: T by mutableStateOf(read(default))

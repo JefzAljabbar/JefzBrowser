@@ -72,6 +72,7 @@ class TabState(val id: Long) {
     var reloadKey by mutableIntStateOf(0)
     var pull by mutableFloatStateOf(0f)
     var barsHidden by mutableStateOf(false)
+    var bleed by mutableStateOf(false)
     var fabAdd by mutableStateOf(false)
     var reloadedAt = 0L
     var parentId: Long? = null
@@ -666,6 +667,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.loading = true
             tab.started = true
             tab.barsHidden = false
+            tab.bleed = false
             tab.fabAdd = false
             tab.pull = 0f
             if (url != null && url.startsWith("http")) {
