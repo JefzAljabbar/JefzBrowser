@@ -349,7 +349,6 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 frame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
-            if (!glass) (wv as? JefzWebView)?.setCards("")
             wv.setBackgroundColor(if (glass) android.graphics.Color.TRANSPARENT else vm.webBaseColor())
             wv.onResume()
             vm.tabs.forEach { if (it !== tab) it.webView?.onPause() }
@@ -358,14 +357,24 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
     )
     val dark = LocalJefz.current.isDark
     LaunchedEffect(tab.id, tab.url, tab.reloadKey, headerPx, navPx, dark, glass) {
+        var n = 0
         while (true) {
             tab.webView?.let {
                 if (it.width > 0) {
-                    if (glass) it.evaluateJavascript(liquidPageJs(Liquid.hue(), it.width, it.resources.displayMetrics.density, headerPills(it, tab, headerPx)), null)
+                    if (glass) {
+                        val h = Liquid.hue()
+                        val d = it.resources.displayMetrics.density
+                        val p = headerPills(it, tab, headerPx)
+                        it.evaluateJavascript("window.__jzL?(__jzL.set($h,${it.width},$d,'$p'),1):0") { r ->
+                            if (r != "1") it.evaluateJavascript(liquidPageJs(h, it.width, d, p), null)
+                        }
+                    }
                     it.evaluateJavascript(insetJs(headerPx, statusPx, navPx, it.width, dark), null)
                 }
             }
-            delay(if (tab.covered) 250L else 60L)
+            // cepat saat halaman baru dibuka, setelah itu jarang supaya scroll tidak terganggu
+            val calm = if (vm.settings.appTheme == AppTheme.LIQUID) tab.covered else n++ >= 40
+            delay(if (calm) 250L else 60L)
         }
     }
     Box(Modifier.padding(top = if (tab.padded) with(LocalDensity.current) { headerPx.toDp() } else 0.dp)) {
@@ -420,13 +429,18 @@ private fun SearchTheme(vm: BrowserViewModel, tab: TabState?) {
                 hsv[0] = (hsv[0] + 180f) % 360f
                 val a = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
                 val v = "#%06X".format(android.graphics.Color.HSVToColor(hsv) and 0xFFFFFF)
-                t.webView?.evaluateJavascript(siteThemeJs(a, v), null)
+                val css = "document.documentElement.style.setProperty"
+                t.webView?.evaluateJavascript("window.__jzG===undefined?0:($css('--jz-a','$a'),$css('--jz-v','$v'),JzBridge.onGlass(!!window.__jzG),1)") { r ->
+                    if (r != "1") t.webView?.evaluateJavascript(siteThemeJs(a, v), null)
+                }
                 delay(if (t.covered) 400L else 60L)
             }
         }
         while (true) {
             val hex = "#%06X".format(c.accent.toArgb() and 0xFFFFFF)
-            t.webView?.evaluateJavascript(searchThemeJs(black, glass, hex), null)
+            t.webView?.evaluateJavascript("window.__jzT&&__jzT.black===$black&&__jzT.glass===$glass?(__jzAccent('$hex'),1):0") { r ->
+                if (r != "1") t.webView?.evaluateJavascript(searchThemeJs(black, glass, hex), null)
+            }
             delay(if (t.covered) 300L else 60L)
         }
     }

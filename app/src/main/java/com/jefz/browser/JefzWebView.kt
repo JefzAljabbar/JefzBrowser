@@ -3,8 +3,6 @@ package com.jefz.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
-import android.view.ViewTreeObserver
-import com.jefz.browser.ui.Liquid
 import android.webkit.WebView
 import kotlin.math.abs
 
@@ -29,51 +27,6 @@ class JefzWebView(context: Context) : WebView(context) {
     private var atTop = false
     private var overTop = false
     private var pull = 0f
-
-    // ---- card halaman search (koordinat CSS dokumen: x, y, lebar, tinggi)
-    private var cardRects: List<FloatArray> = emptyList()
-    private var cssWidth = 0f
-    private val cardKeys = ArrayList<Any>()
-    private val at = IntArray(2)
-    private val syncCards = ViewTreeObserver.OnPreDrawListener { placeCards(); true }
-
-    fun setCards(data: String) {
-        cssWidth = data.substringBefore('|').toFloatOrNull() ?: 0f
-        cardRects = data.substringAfter('|', "").split(';').take(60).mapNotNull { s ->
-            s.split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }?.toFloatArray()
-        }
-        invalidate()
-    }
-
-    /** Dipanggil tiap frame: kaca ikut scroll dan ikut geseran address bar. */
-    private fun placeCards() {
-        var n = 0
-        if (cssWidth > 0f && isShown) {
-            getLocationInWindow(at)
-            val k = width / cssWidth
-            for (card in cardRects) {
-                val left = at[0] + card[0] * k - scrollX
-                val top = at[1] + card[1] * k - scrollY
-                val t = maxOf(top, at[1].toFloat())
-                val b = minOf(top + card[3] * k, (at[1] + height).toFloat())
-                if (b - t < 8f) continue
-                if (n == cardKeys.size) cardKeys.add(Any())
-                Liquid.boxes[cardKeys[n++]] = floatArrayOf(left, t, card[2] * k, b - t, -28f * k, 1f)
-            }
-        }
-        for (i in n until cardKeys.size) Liquid.boxes.remove(cardKeys[i])
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        viewTreeObserver.addOnPreDrawListener(syncCards)
-    }
-
-    override fun onDetachedFromWindow() {
-        viewTreeObserver.removeOnPreDrawListener(syncCards)
-        cardKeys.forEach { Liquid.boxes.remove(it) }
-        super.onDetachedFromWindow()
-    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {

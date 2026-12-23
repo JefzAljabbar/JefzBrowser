@@ -711,7 +711,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tab.header = 0f
             tab.padded = true
             tab.glassSite = false
-            (view as? JefzWebView)?.setCards("")
             tab.covered = false
             tab.committed = false
             // Liquid: sembunyikan sampai theme terpasang, supaya latar bawaan web tidak berkedip
@@ -867,14 +866,6 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         @JavascriptInterface
         fun onTouchTop(canPull: Boolean) {
             (tab.webView as? JefzWebView)?.domCanPull = canPull
-        }
-
-        @JavascriptInterface
-        fun onCards(data: String) {
-            mainHandler.post {
-                val ok = settings.appTheme == AppTheme.LIQUID && (isSearchPage(tab.url) || tab.glassSite)
-                (tab.webView as? JefzWebView)?.setCards(if (ok) data else "")
-            }
         }
 
         @JavascriptInterface
