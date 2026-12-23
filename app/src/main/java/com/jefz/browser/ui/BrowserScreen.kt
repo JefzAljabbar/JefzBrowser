@@ -204,21 +204,38 @@ private fun BlurBehind(base: Color) {
         delay(60)
         val v = window.decorView
         if (v.width < 8 || v.height < 8) return@LaunchedEffect
-        val bmp = Bitmap.createBitmap(v.width / 8, v.height / 8, Bitmap.Config.ARGB_8888)
-        PixelCopy.request(window, bmp, { result ->
-            if (result == PixelCopy.SUCCESS) {
-                Blur().run(bmp, 3)
-                shot = bmp
-            }
-        }, Handler(Looper.getMainLooper()))
+        val w = v.width / 4
+        val h = v.height / 4
+        val main = Handler(Looper.getMainLooper())
+        val front = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val back = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        fun finish() {
+            // latar Liquid (GLSurfaceView) ada di surface sendiri: ditumpuk di bawah foto window
+            android.graphics.Canvas(back).drawBitmap(front, 0f, 0f, null)
+            Blur().run(back, 2, 2)
+            shot = back
+        }
+        fun copyWindow() = runCatching {
+            PixelCopy.request(window, front, { if (it == PixelCopy.SUCCESS) finish() }, main)
+        }
+        android.graphics.Canvas(back).drawColor(base.toArgb())
+        val gl = findSurface(v)
+        if (gl == null || !gl.holder.surface.isValid) copyWindow()
+        else runCatching { PixelCopy.request(gl, back, { copyWindow() }, main) }.onFailure { copyWindow() }
     }
     Box(Modifier.fillMaxSize()) {
         shot?.let {
             Box(Modifier.fillMaxSize().background(base))
             Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f)))
     }
+}
+
+private fun findSurface(v: android.view.View): android.view.SurfaceView? {
+    if (v is android.view.SurfaceView) return v
+    if (v is ViewGroup) for (i in 0 until v.childCount) findSurface(v.getChildAt(i))?.let { return it }
+    return null
 }
 
 @Composable
@@ -316,20 +333,12 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
     val key = tab.reloadKey
     // Theme Liquid: WebView halaman search & web berlatar polos tembus; card kaca dibuat di WebTheme.
     val glass = vm.settings.appTheme == AppTheme.LIQUID && (isSearchPage(tab.url) || tab.glassSite)
-    val isDark = LocalJefz.current.isDark
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
-            (wv as? JefzWebView)?.let {
-                it.headerMax = headerPx.toFloat()
-                it.glassOn = tab.padded
-                it.glassStatus = statusPx
-                it.glassNav = navPx
-                it.glassTone = if (isDark) 0x59000000 else 0x59FFFFFF
-                it.invalidate()
-            }
+            (wv as? JefzWebView)?.headerMax = headerPx.toFloat()
             if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
                 frame.removeAllViews()
                 (wv.parent as? ViewGroup)?.removeView(wv)
