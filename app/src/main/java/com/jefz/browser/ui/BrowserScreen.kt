@@ -1,5 +1,12 @@
 package com.jefz.browser.ui
 
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.jefz.browser.Blur
 import android.view.ViewGroup
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.toArgb
@@ -98,7 +105,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.layout
@@ -168,8 +174,10 @@ fun BrowserRoot(vm: BrowserViewModel) {
         Box(Modifier.fillMaxSize().background(c.bg)) {
             if (vm.settings.appTheme == AppTheme.LIQUID) LiquidBackground()
             // Ada popup/menu/dialog: isi di belakang diburamkan supaya fokus ke card.
-            val popup = vm.menuOpen || vm.jsDialog != null || vm.pendingCred != null || vm.ctxMenu != null
-            Box(if (popup) Modifier.fillMaxSize().blur(18.dp) else Modifier.fillMaxSize()) {
+            // window tidak fokus = ada dialog/dropdown lain (mis. <select> di halaman web)
+            val popup = vm.menuOpen || vm.jsDialog != null || vm.pendingCred != null || vm.ctxMenu != null ||
+                !LocalWindowInfo.current.isWindowFocused
+            Box(Modifier.fillMaxSize()) {
                 when (vm.screen) {
                     Screen.BROWSER -> BrowserMain(vm)
                     Screen.TABS -> TabsScreen(vm)
@@ -180,10 +188,36 @@ fun BrowserRoot(vm: BrowserViewModel) {
                     Screen.SETTINGS -> SettingsScreen(vm)
                 }
             }
-            if (popup) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            if (popup) BlurBehind(if (c.bg.alpha == 0f) Color(0xFF0E0B14) else c.bg)
             AppDialogs(vm)
             vm.customView?.let { cv -> FullscreenCustom(cv) }
         }
+    }
+}
+
+/** Foto window lalu diburamkan; popup/dialog ada di window sendiri sehingga tidak ikut buram. */
+@Composable
+private fun BlurBehind(base: Color) {
+    val window = (LocalContext.current as ComponentActivity).window
+    var shot by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(Unit) {
+        delay(60)
+        val v = window.decorView
+        if (v.width < 8 || v.height < 8) return@LaunchedEffect
+        val bmp = Bitmap.createBitmap(v.width / 8, v.height / 8, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(window, bmp, { result ->
+            if (result == PixelCopy.SUCCESS) {
+                Blur().run(bmp, 3)
+                shot = bmp
+            }
+        }, Handler(Looper.getMainLooper()))
+    }
+    Box(Modifier.fillMaxSize()) {
+        shot?.let {
+            Box(Modifier.fillMaxSize().background(base))
+            Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
     }
 }
 
@@ -282,12 +316,20 @@ private fun WebArea(vm: BrowserViewModel, tab: TabState, headerPx: Int, statusPx
     val key = tab.reloadKey
     // Theme Liquid: WebView halaman search & web berlatar polos tembus; card kaca dibuat di WebTheme.
     val glass = vm.settings.appTheme == AppTheme.LIQUID && (isSearchPage(tab.url) || tab.glassSite)
+    val isDark = LocalJefz.current.isDark
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx -> FrameLayout(ctx) },
         update = { frame ->
             val wv = vm.webViewFor(tab)
-            (wv as? JefzWebView)?.headerMax = headerPx.toFloat()
+            (wv as? JefzWebView)?.let {
+                it.headerMax = headerPx.toFloat()
+                it.glassOn = tab.padded
+                it.glassStatus = statusPx
+                it.glassNav = navPx
+                it.glassTone = if (isDark) 0x59000000 else 0x59FFFFFF
+                it.invalidate()
+            }
             if (frame.childCount != 1 || frame.getChildAt(0) !== wv) {
                 frame.removeAllViews()
                 (wv.parent as? ViewGroup)?.removeView(wv)

@@ -2,11 +2,18 @@ package com.jefz.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.ViewTreeObserver
 import com.jefz.browser.ui.Liquid
 import android.webkit.WebView
 import kotlin.math.abs
+
+private const val SCALE = 4
 
 /** WebView dengan tarik-untuk-refresh dan deteksi arah scroll. */
 class JefzWebView(context: Context) : WebView(context) {
@@ -27,6 +34,48 @@ class JefzWebView(context: Context) : WebView(context) {
     private var atTop = false
     private var overTop = false
     private var pull = 0f
+
+    // ---- kaca buram: digambar di dalam WebView, posisinya tetap terhadap layar
+    var glassOn = false
+    var glassStatus = 0
+    var glassNav = 0
+    var glassTone = 0x59000000
+    private val blur = Blur()
+    private var topBmp: Bitmap? = null
+    private var navBmp: Bitmap? = null
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    override fun draw(canvas: Canvas) {
+        val top = if (glassOn) maxOf(headerMax - getHeader(), glassStatus.toFloat()).toInt().coerceIn(0, height) else 0
+        val nav = if (glassOn) glassNav.coerceIn(0, height - top) else 0
+        if (top == 0 && nav == 0) { super.draw(canvas); return }
+        // isi tajam hanya di luar zona kaca, jadi tidak ada teks asli yang tembus
+        canvas.save()
+        canvas.clipRect(scrollX, scrollY + top, scrollX + width, scrollY + height - nav)
+        super.draw(canvas)
+        canvas.restore()
+        if (top > 0) topBmp = zone(canvas, topBmp, 0, top)
+        if (nav > 0) navBmp = zone(canvas, navBmp, height - nav, nav)
+        // isi yang berubah tanpa scroll (animasi, gambar termuat) ikut diperbarui
+        postInvalidateDelayed(120)
+    }
+
+    private fun zone(canvas: Canvas, old: Bitmap?, y: Int, h: Int): Bitmap {
+        val bw = maxOf(width / SCALE, 1)
+        val bh = maxOf(h / SCALE, 1)
+        val bmp = if (old != null && old.width == bw && old.height == bh) old
+            else Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(0)
+        val c = Canvas(bmp)
+        c.scale(bw.toFloat() / width, bh.toFloat() / h)
+        c.translate(-scrollX.toFloat(), -(scrollY + y).toFloat())
+        c.clipRect(scrollX, scrollY + y, scrollX + width, scrollY + y + h)
+        super.draw(c)
+        blur.run(bmp, 4)
+        Canvas(bmp).drawColor(glassTone, PorterDuff.Mode.SRC_ATOP)
+        canvas.drawBitmap(bmp, null, Rect(scrollX, scrollY + y, scrollX + width, scrollY + y + h), paint)
+        return bmp
+    }
 
     // ---- card halaman search (koordinat CSS dokumen: x, y, lebar, tinggi)
     private var cardRects: List<FloatArray> = emptyList()
@@ -105,6 +154,7 @@ class JefzWebView(context: Context) : WebView(context) {
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         setHeader((getHeader() + (t - oldt)).coerceIn(0f, minOf(headerMax, maxOf(t, 0).toFloat())))
+        if (glassOn) invalidate()
     }
 
     private fun setPull(v: Float) {
